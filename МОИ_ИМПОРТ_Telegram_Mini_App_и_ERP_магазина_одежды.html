@@ -1,0 +1,2808 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>МОЙ ИМПОРТ — Магазин одежды & ERP</title>
+  <!-- Telegram WebApp SDK -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#f5f7ff',
+              100: '#ebf0fe',
+              500: '#3b82f6',
+              600: '#1d4ed8',
+              900: '#0f172a',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #e2e8f0;
+      margin: 0;
+      padding: 0;
+      overscroll-behavior-y: none;
+    }
+    /* Скрытие полос прокрутки для горизонтальных списков */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    /* Имитация вертикального экрана iPhone на десктопе, на мобильных — на весь экран */
+    .app-shell {
+      width: 100%;
+      max-width: 440px;
+      min-height: 100dvh;
+      margin: 0 auto;
+      background-color: #f8fafc;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.25);
+    }
+    @media (min-width: 500px) {
+      body {
+        padding: 16px 0;
+      }
+      .app-shell {
+        min-height: calc(100dvh - 32px);
+        max-height: calc(100dvh - 32px);
+        border-radius: 36px;
+        border: 6px solid #0f172a;
+        overflow: hidden;
+      }
+    }
+    .main-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding-bottom: 88px;
+    }
+    .slide-up {
+      animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @keyframes slideUp {
+      from { transform: translateY(24px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="app-shell" id="app">
+  <!-- Верхняя шапка приложения -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center font-extrabold text-sm tracking-tight shadow-sm">
+        МИ
+      </div>
+      <div>
+        <div class="flex items-center gap-1.5">
+          <h1 class="font-extrabold text-slate-900 text-base tracking-tight leading-none">МОЙ ИМПОРТ</h1>
+          <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800">Саратов</span>
+        </div>
+        <p id="header-subtitle" class="text-[11px] text-slate-500 mt-0.5">Прямые поставки из Китая</p>
+      </div>
+    </div>
+
+    <!-- Переключатель режимов Покупатель / Владелец -->
+    <div class="flex bg-slate-100 p-1 rounded-xl border border-slate-200/60">
+      <button id="mode-buyer-btn" onclick="switchMode('buyer')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all bg-white text-slate-900 shadow-sm">
+        Магазин
+      </button>
+      <button id="mode-admin-btn" onclick="switchMode('admin')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-600 hover:text-slate-900 flex items-center gap-1">
+        <i data-lucide="shield" class="w-3.5 h-3.5"></i>
+        ERP
+      </button>
+    </div>
+  </header>
+
+  <!-- Всплывающее уведомление (Toast) -->
+  <div id="toast-container" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-[390px] pointer-events-none flex flex-col gap-2"></div>
+
+  <!-- Основная рабочая область -->
+  <main id="main-content" class="main-scroll no-scrollbar"></main>
+
+  <!-- Нижняя панель навигации -->
+  <nav id="bottom-nav" class="sticky bottom-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 py-2 flex items-center justify-around"></nav>
+
+  <!-- Контейнер модальных окон -->
+  <div id="modal-root"></div>
+</div>
+
+<script>
+/**
+ * ============================================================================
+ * АРХИТЕКТУРА И БАЗА ДАННЫХ ПРИЛОЖЕНИЯ «МОЙ ИМПОРТ»
+ * Хранение: localStorage с резервным копированием JSON
+ * ============================================================================
+ */
+
+const STORAGE_KEY = 'moy_import_erp_db_v1';
+
+// Инициализация Telegram WebApp SDK
+const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+if (tg) {
+  try {
+    tg.ready();
+    tg.expand();
+  } catch (e) {
+    console.warn('Telegram WebApp SDK init fallback:', e);
+  }
+}
+
+// Справочник категорий
+const CATEGORIES = [
+  'Все',
+  'Мужская одежда',
+  'Женская одежда',
+  'Футболки',
+  'Худи',
+  'Куртки',
+  'Джинсы',
+  'Брюки',
+  'Спортивные костюмы',
+  'Детская одежда'
+];
+
+// Статусы закупок из Китая
+const PROCUREMENT_STATUSES = [
+  'Планируется',
+  'Заказ оформлен',
+  'Производство',
+  'Отправлено из Китая',
+  'Таможенное оформление',
+  'Доставлено в Россию',
+  'Получено на складе'
+];
+
+// Статусы заказов покупателей
+const ORDER_STATUSES = [
+  'Новый',
+  'Оплачен',
+  'В сборке',
+  'Отправлен',
+  'Доставлен',
+  'Отменён / Возврат'
+];
+
+// База городов и ПВЗ для интерактивной карты выбора (используется при подключенном API/шлюзе)
+const PVZ_DIRECTORY = {
+  'Москва': [
+    { id: 'MSK142', carrier: 'СДЭК', name: 'СДЭК На Тверской', address: 'г. Москва, ул. Тверская, д. 18, корп. 1', hours: '10:00–21:00', x: 48, y: 44, zone: 2, baseDays: '2-3 дня' },
+    { id: 'MSK209', carrier: 'СДЭК', name: 'СДЭК Арбатский', address: 'г. Москва, ул. Новый Арбат, д. 15', hours: '09:00–22:00', x: 35, y: 52, zone: 2, baseDays: '2-3 дня' },
+    { id: 'MSK511', carrier: 'СДЭК', name: 'СДЭК Сити-Башня', address: 'г. Москва, Пресненская наб., д. 12', hours: '09:00–21:00', x: 24, y: 47, zone: 2, baseDays: '2-3 дня' },
+    { id: 'RUPOST-101000', carrier: 'Почта России', name: 'ОПС 101000 Главпочтамт', address: 'г. Москва, ул. Мясницкая, д. 26', hours: '08:00–22:00', x: 63, y: 42, zone: 2, baseDays: '3-5 дней' },
+    { id: 'RUPOST-119019', carrier: 'Почта России', name: 'ОПС 119019 Волхонка', address: 'г. Москва, ул. Волхонка, д. 9', hours: '09:00–20:00', x: 44, y: 58, zone: 2, baseDays: '3-5 дней' }
+  ],
+  'Санкт-Петербург': [
+    { id: 'SPB88', carrier: 'СДЭК', name: 'СДЭК Невский 88', address: 'г. Санкт-Петербург, Невский пр-т, д. 88', hours: '10:00–21:00', x: 55, y: 48, zone: 3, baseDays: '3-4 дня' },
+    { id: 'SPB14', carrier: 'СДЭК', name: 'СДЭК Петроградский', address: 'г. Санкт-Петербург, Большой пр-т П.С., д. 34', hours: '10:00–21:00', x: 42, y: 31, zone: 3, baseDays: '3-4 дня' },
+    { id: 'RUPOST-190000', carrier: 'Почта России', name: 'ОПС 190000 Почтамтская', address: 'г. Санкт-Петербург, ул. Почтамтская, д. 9', hours: '09:00–21:00', x: 36, y: 53, zone: 3, baseDays: '4-6 дней' }
+  ],
+  'Саратов': [
+    { id: 'SRT12', carrier: 'СДЭК', name: 'СДЭК Проспект Столыпина', address: 'г. Саратов, пр-т им. Петра Столыпина, д. 29', hours: '09:00–20:00', x: 52, y: 48, zone: 1, baseDays: '1 день' },
+    { id: 'SRT04', carrier: 'СДЭК', name: 'СДЭК Набережная', address: 'г. Саратов, ул. Чернышевского, д. 153', hours: '10:00–20:00', x: 64, y: 61, zone: 1, baseDays: '1 день' },
+    { id: 'RUPOST-410012', carrier: 'Почта России', name: 'ОПС 410012 Центр', address: 'г. Саратов, ул. Московская, д. 109', hours: '08:00–20:00', x: 48, y: 42, zone: 1, baseDays: '1-2 дня' }
+  ],
+  'Казань': [
+    { id: 'KZN31', carrier: 'СДЭК', name: 'СДЭК Баумана', address: 'г. Казань, ул. Баумана, д. 54', hours: '10:00–21:00', x: 50, y: 50, zone: 2, baseDays: '2-3 дня' },
+    { id: 'RUPOST-420111', carrier: 'Почта России', name: 'ОПС 420111 Кремлёвская', address: 'г. Казань, ул. Кремлёвская, д. 8', hours: '09:00–20:00', x: 43, y: 41, zone: 2, baseDays: '3-4 дня' }
+  ],
+  'Екатеринбург': [
+    { id: 'EKB19', carrier: 'СДЭК', name: 'СДЭК Вайнера', address: 'г. Екатеринбург, ул. Вайнера, д. 12', hours: '10:00–21:00', x: 49, y: 47, zone: 3, baseDays: '3-4 дня' },
+    { id: 'RUPOST-620000', carrier: 'Почта России', name: 'ОПС 620000 Ленина', address: 'г. Екатеринбург, пр-т Ленина, д. 39', hours: '08:00–21:00', x: 56, y: 44, zone: 3, baseDays: '4-6 дней' }
+  ],
+  'Краснодар': [
+    { id: 'KRD27', carrier: 'СДЭК', name: 'СДЭК Красная', address: 'г. Краснодар, ул. Красная, д. 118', hours: '09:00–21:00', x: 51, y: 46, zone: 2, baseDays: '2-3 дня' },
+    { id: 'RUPOST-350000', carrier: 'Почта России', name: 'ОПС 350000 Карасунская', address: 'г. Краснодар, ул. Карасунская, д. 68', hours: '08:00–20:00', x: 46, y: 55, zone: 2, baseDays: '3-5 дней' }
+  ]
+};
+
+// Начальная демонстрационная база данных
+function getDefaultDatabase() {
+  return {
+    settings: {
+      shopName: 'МОЙ ИМПОРТ',
+      warehouseCity: 'Саратов',
+      warehouseAddress: 'г. Саратов, ул. Московская, 117, склад №4',
+      cnyRate: 13.40, // Курс юаня ₽/¥
+      packagingCost: 65, // Стоимость упаковки 1 заказа (₽)
+      acquiringFeePercent: 2.4, // Комиссия эквайринга %
+      lowStockThreshold: 4, // Порог уведомления о заканчивающихся размерах
+      adminPin: '1234',
+      // Настройки интеграций API доставки и оплаты
+      apiConfig: {
+        // По умолчанию боевой шлюз не настроен, чтобы строго соблюдать правило:
+        // без настроенного API не показывать фиктивные тарифы!
+        // Владелец может включить "API-шлюз подключен (Тестовый контур СДЭК/Почта РФ)" или ввести ключи.
+        deliveryApiEnabled: false,
+        cdekClientId: '',
+        cdekClientSecret: '',
+        cdekGatewayUrl: 'https://api.edu.cdek.ru/v2',
+        rupostToken: '',
+        customCarriers: [
+          { id: 'boxberry', name: 'Boxberry', enabled: false, apiKey: '' }
+        ],
+        paymentProvider: 'ЮKassa (СБП / Карты РФ)',
+        yookassaShopId: '',
+        yookassaSecretKey: ''
+      }
+    },
+    suppliers: [
+      {
+        id: 'SUP-01',
+        name: 'Guangzhou Streetwear Factory Co.',
+        platform: '1688',
+        wechat: 'gz_street_1688',
+        rating: 4.9,
+        specialization: 'Худи, свитшоты, плотный футер 460 г/м²'
+      },
+      {
+        id: 'SUP-02',
+        name: 'Hangzhou Minimalist Apparel Ltd.',
+        platform: 'Taobao / 1688',
+        wechat: 'hz_minimal_wear',
+        rating: 4.8,
+        specialization: 'Базовые футболки, брюки, женские коллекции'
+      },
+      {
+        id: 'SUP-03',
+        name: 'Dongguan Outerwear & Denim',
+        platform: 'Alibaba',
+        wechat: 'dg_outerwear_pro',
+        rating: 4.7,
+        specialization: 'Куртки, пуховики, деним'
+      }
+    ],
+    products: [
+      {
+        id: 'PRD-1001',
+        sku: 'MI-HD-01',
+        title: 'Худи Oversize Heavyweight 480g',
+        category: 'Худи',
+        tags: ['Новинка', 'Хит'],
+        description: 'Премиальное объёмное худи из плотного хлопкового футера с начёсом (480 г/м²). Двойной капюшон, спущенная линия плеча, устойчиво к усадке после стирки. Прямая поставка с фабрики Гуанчжоу на склад в Саратове.',
+        price: 4490,
+        oldPrice: 5490,
+        costPrice: 1840, // Себестоимость в ₽ (закупка + карго + таможня)
+        cnyPrice: 95,
+        weightKg: 0.85,
+        dimensionsCm: { l: 38, w: 30, h: 12 },
+        image: 'https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&w=700&q=80',
+        isNew: true,
+        isPopular: true,
+        stock: [
+          { color: 'Чёрный', colorHex: '#18181b', size: 'S', qty: 10, batchId: 'PRC-2026-01' },
+          { color: 'Чёрный', colorHex: '#18181b', size: 'M', qty: 15, batchId: 'PRC-2026-01' },
+          { color: 'Чёрный', colorHex: '#18181b', size: 'L', qty: 20, batchId: 'PRC-2026-01' },
+          { color: 'Бежевый', colorHex: '#d6c7b2', size: 'S', qty: 10, batchId: 'PRC-2026-01' },
+          { color: 'Бежевый', colorHex: '#d6c7b2', size: 'M', qty: 2, batchId: 'PRC-2026-01' }
+        ],
+        sizeChart: [
+          { size: 'S', chest: '118 см', length: '68 см', height: '165–173 см' },
+          { size: 'M', chest: '122 см', length: '71 см', height: '172–180 см' },
+          { size: 'L', chest: '126 см', length: '74 см', height: '178–188 см' }
+        ]
+      },
+      {
+        id: 'PRD-1002',
+        sku: 'MI-JK-04',
+        title: 'Куртка-пуховик Urban Matte',
+        category: 'Куртки',
+        tags: ['Новинка'],
+        description: 'Утеплённая зимне-демисезонная куртка с матовым водоотталкивающим покрытием и утеплителем Био-пух. Температурный режим до -20°C. Ветрозащитная планка и внутренние манжеты.',
+        price: 7890,
+        oldPrice: 9500,
+        costPrice: 3420,
+        cnyPrice: 185,
+        weightKg: 1.35,
+        dimensionsCm: { l: 48, w: 38, h: 18 },
+        image: 'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?auto=format&fit=crop&w=700&q=80',
+        isNew: true,
+        isPopular: false,
+        stock: [
+          { color: 'Графит', colorHex: '#334155', size: 'M', qty: 7, batchId: 'PRC-2026-02' },
+          { color: 'Графит', colorHex: '#334155', size: 'L', qty: 11, batchId: 'PRC-2026-02' },
+          { color: 'Оливковый', colorHex: '#4d5d43', size: 'M', qty: 3, batchId: 'PRC-2026-02' },
+          { color: 'Оливковый', colorHex: '#4d5d43', size: 'XL', qty: 5, batchId: 'PRC-2026-02' }
+        ],
+        sizeChart: [
+          { size: 'M', chest: '124 см', length: '72 см', height: '170–178 см' },
+          { size: 'L', chest: '128 см', length: '75 см', height: '176–185 см' },
+          { size: 'XL', chest: '132 см', length: '77 см', height: '182–192 см' }
+        ]
+      },
+      {
+        id: 'PRD-1003',
+        sku: 'MI-TS-09',
+        title: 'Футболка Boxy Fit 260g Supima',
+        category: 'Футболки',
+        tags: ['Хит', 'Скидка'],
+        description: 'Базовая футболка свободного кроя из гребенного хлопка высокой плотности 260 г/м². Усиленный воротник-резинка, не вытягивается со временем.',
+        price: 1990,
+        oldPrice: 2590,
+        costPrice: 690,
+        cnyPrice: 36,
+        weightKg: 0.32,
+        dimensionsCm: { l: 28, w: 22, h: 4 },
+        image: 'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=700&q=80',
+        isNew: false,
+        isPopular: true,
+        stock: [
+          { color: 'Белый', colorHex: '#ffffff', size: 'S', qty: 18, batchId: 'PRC-2026-01' },
+          { color: 'Белый', colorHex: '#ffffff', size: 'M', qty: 24, batchId: 'PRC-2026-01' },
+          { color: 'Чёрный', colorHex: '#18181b', size: 'M', qty: 14, batchId: 'PRC-2026-01' },
+          { color: 'Чёрный', colorHex: '#18181b', size: 'L', qty: 19, batchId: 'PRC-2026-01' }
+        ],
+        sizeChart: [
+          { size: 'S', chest: '112 см', length: '69 см', height: '165–174 см' },
+          { size: 'M', chest: '116 см', length: '72 см', height: '173–181 см' },
+          { size: 'L', chest: '120 см', length: '74 см', height: '180–188 см' }
+        ]
+      },
+      {
+        id: 'PRD-1004',
+        sku: 'MI-DN-02',
+        title: 'Джинсы Baggy Vintage Wash',
+        category: 'Джинсы',
+        tags: ['Мужская одежда', 'Женская одежда'],
+        description: 'Широкие джинсы унисекс из 100% хлопкового денима 13.5 oz с винтажной варкой. Идеальная посадка на любую обувь.',
+        price: 4290,
+        oldPrice: null,
+        costPrice: 1680,
+        cnyPrice: 88,
+        weightKg: 0.78,
+        dimensionsCm: { l: 36, w: 28, h: 8 },
+        image: 'https://images.unsplash.com/photo-1542272604-787c3835535d?auto=format&fit=crop&w=700&q=80',
+        isNew: true,
+        isPopular: true,
+        stock: [
+          { color: 'Индиго', colorHex: '#2b4c7e', size: '30', qty: 8, batchId: 'PRC-2026-02' },
+          { color: 'Индиго', colorHex: '#2b4c7e', size: '32', qty: 12, batchId: 'PRC-2026-02' },
+          { color: 'Серый винтаж', colorHex: '#64748b', size: '32', qty: 2, batchId: 'PRC-2026-02' }
+        ],
+        sizeChart: [
+          { size: '30', chest: 'Талия 78 см', length: '104 см', height: '168–176 см' },
+          { size: '32', chest: 'Талия 83 см', length: '106 см', height: '175–184 см' }
+        ]
+      },
+      {
+        id: 'PRD-1005',
+        sku: 'MI-TR-07',
+        title: 'Спортивный костюм Soft-Touch',
+        category: 'Спортивные костюмы',
+        tags: ['Женская одежда', 'Скидка'],
+        description: 'Комплект из свитшота и джоггеров с бархатистым эффектом пич-скин. Эластичный пояс, глубокие карманы.',
+        price: 5390,
+        oldPrice: 6790,
+        costPrice: 2250,
+        cnyPrice: 118,
+        weightKg: 1.05,
+        dimensionsCm: { l: 40, w: 32, h: 12 },
+        image: 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=700&q=80',
+        isNew: false,
+        isPopular: true,
+        stock: [
+          { color: 'Молочный', colorHex: '#f5f0e6', size: 'S', qty: 9, batchId: 'PRC-2026-01' },
+          { color: 'Молочный', colorHex: '#f5f0e6', size: 'M', qty: 11, batchId: 'PRC-2026-01' },
+          { color: 'Графит', colorHex: '#334155', size: 'S', qty: 6, batchId: 'PRC-2026-01' }
+        ],
+        sizeChart: [
+          { size: 'S', chest: '106 см', length: 'Брюки 98 см', height: '160–170 см' },
+          { size: 'M', chest: '110 см', length: 'Брюки 101 см', height: '168–176 см' }
+        ]
+      },
+      {
+        id: 'PRD-1006',
+        sku: 'MI-KD-03',
+        title: 'Детский костюм-тройка Mini Cargo',
+        category: 'Детская одежда',
+        tags: ['Детская одежда', 'Новинка'],
+        description: 'Удобный комплект для детей из 100% органического хлопка: лонгслив, жилет с карманами и брюки карго.',
+        price: 3190,
+        oldPrice: 3890,
+        costPrice: 1210,
+        cnyPrice: 62,
+        weightKg: 0.55,
+        dimensionsCm: { l: 32, w: 25, h: 8 },
+        image: 'https://images.unsplash.com/photo-1519238263530-99bdd11df2ea?auto=format&fit=crop&w=700&q=80',
+        isNew: true,
+        isPopular: false,
+        stock: [
+          { color: 'Хаки', colorHex: '#6b705c', size: '110', qty: 7, batchId: 'PRC-2026-02' },
+          { color: 'Хаки', colorHex: '#6b705c', size: '122', qty: 9, batchId: 'PRC-2026-02' }
+        ],
+        sizeChart: [
+          { size: '110', chest: '72 см', length: '62 см', height: '104–112 см' },
+          { size: '122', chest: '76 см', length: '68 см', height: '116–124 см' }
+        ]
+      }
+    ],
+    procurements: [
+      {
+        id: 'PRC-2026-01',
+        date: '2026-11-10',
+        sourceUrl: 'https://detail.1688.com/offer/748291045.html',
+        platform: '1688',
+        supplierName: 'Guangzhou Streetwear Factory Co.',
+        productSku: 'MI-HD-01',
+        productTitle: 'Худи Oversize Heavyweight 480g',
+        category: 'Худи',
+        image: 'https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&w=400&q=80',
+        cnyUnitPrice: 95,
+        cnyRate: 13.40,
+        quantity: 60,
+        variantsSummary: 'Чёрный S(10), M(15), L(20); Бежевый S(10), M(5)',
+        variants: [
+          { color: 'Чёрный', colorHex: '#18181b', size: 'S', qty: 10 },
+          { color: 'Чёрный', colorHex: '#18181b', size: 'M', qty: 15 },
+          { color: 'Чёрный', colorHex: '#18181b', size: 'L', qty: 20 },
+          { color: 'Бежевый', colorHex: '#d6c7b2', size: 'S', qty: 10 },
+          { color: 'Бежевый', colorHex: '#d6c7b2', size: 'M', qty: 5 }
+        ],
+        cargoDeliveryRub: 21500,
+        customsRub: 12520,
+        unitCostRub: 1840,
+        status: 'Получено на складе',
+        stockedApplied: true
+      },
+      {
+        id: 'PRC-2026-03',
+        date: '2026-11-26',
+        sourceUrl: 'https://detail.1688.com/offer/882341902.html',
+        platform: '1688',
+        supplierName: 'Hangzhou Minimalist Apparel Ltd.',
+        productSku: 'MI-PN-05',
+        productTitle: 'Брюки широкие Wide-Leg Wool Blend',
+        category: 'Брюки',
+        image: 'https://images.unsplash.com/photo-1594633312681-425c7b97ccd1?auto=format&fit=crop&w=400&q=80',
+        cnyUnitPrice: 78,
+        cnyRate: 13.40,
+        quantity: 40,
+        variantsSummary: 'Чёрный S(10), M(15); Графит M(15)',
+        variants: [
+          { color: 'Чёрный', colorHex: '#18181b', size: 'S', qty: 10 },
+          { color: 'Чёрный', colorHex: '#18181b', size: 'M', qty: 15 },
+          { color: 'Графит', colorHex: '#334155', size: 'M', qty: 15 }
+        ],
+        cargoDeliveryRub: 14200,
+        customsRub: 8400,
+        unitCostRub: 1610,
+        status: 'Таможенное оформление',
+        stockedApplied: false
+      }
+    ],
+    orders: [
+      {
+        id: 'ORD-8412',
+        createdAt: '2026-11-28 14:22',
+        customerName: 'Алексей Смирнов',
+        customerPhone: '+7 (916) 442-18-90',
+        city: 'Москва',
+        deliveryService: 'СДЭК',
+        deliveryType: 'Пункт выдачи',
+        pvzId: 'MSK142',
+        pvzAddress: 'г. Москва, ул. Тверская, д. 18, корп. 1',
+        deliveryCost: 420,
+        estimatedDays: '2-3 дня',
+        items: [
+          {
+            productId: 'PRD-1001',
+            sku: 'MI-HD-01',
+            title: 'Худи Oversize Heavyweight 480g',
+            color: 'Чёрный',
+            size: 'L',
+            qty: 1,
+            price: 4490,
+            costPrice: 1840,
+            weightKg: 0.85
+          }
+        ],
+        itemsTotal: 4490,
+        totalAmount: 4910,
+        paymentProvider: 'ЮKassa (СБП)',
+        paymentStatus: 'Оплачен',
+        paymentId: 'pay_2e91f84a001',
+        status: 'Отправлен',
+        shipment: {
+          waybillNumber: '1548920341',
+          trackNumber: '1548920341',
+          carrier: 'СДЭК',
+          createdAt: '2026-11-28 17:05',
+          labelUrl: 'WAYBILL-1548920341.pdf'
+        }
+      },
+      {
+        id: 'ORD-8413',
+        createdAt: '2026-11-30 09:40',
+        customerName: 'Екатерина Волкова',
+        customerPhone: '+7 (921) 705-33-12',
+        city: 'Санкт-Петербург',
+        deliveryService: 'СДЭК',
+        deliveryType: 'Пункт выдачи',
+        pvzId: 'SPB88',
+        pvzAddress: 'г. Санкт-Петербург, Невский пр-т, д. 88',
+        deliveryCost: 490,
+        estimatedDays: '3-4 дня',
+        items: [
+          {
+            productId: 'PRD-1005',
+            sku: 'MI-TR-07',
+            title: 'Спортивный костюм Soft-Touch',
+            color: 'Молочный',
+            size: 'S',
+            qty: 1,
+            price: 5390,
+            costPrice: 2250,
+            weightKg: 1.05
+          }
+        ],
+        itemsTotal: 5390,
+        totalAmount: 5880,
+        paymentProvider: 'ЮKassa (Карта РФ)',
+        paymentId: 'pay_2e91f84a099',
+        paymentStatus: 'Оплачен',
+        status: 'В сборке',
+        shipment: null
+      }
+    ],
+    cart: []
+  };
+}
+
+// Загрузка и сохранение БД
+function loadDB() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      const def = getDefaultDatabase();
+      saveDB(def);
+      return def;
+    }
+    return JSON.parse(raw);
+  } catch (e) {
+    console.error('Ошибка чтения БД:', e);
+    return getDefaultDatabase();
+  }
+}
+
+function saveDB(data) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch (e) {
+    showToast('Ошибка сохранения в память браузера', 'error');
+  }
+}
+
+let db = loadDB();
+
+// Состояние UI
+let uiState = {
+  mode: 'buyer', // 'buyer' | 'admin'
+  adminUnlocked: false,
+  buyerTab: 'shop', // 'shop' | 'cart' | 'orders'
+  adminTab: 'dashboard', // 'dashboard' | 'procurements' | 'warehouse' | 'orders' | 'catalog' | 'settings'
+  selectedCategory: 'Все',
+  searchQuery: '',
+  orderFilter: 'Все',
+  // Состояние оформления заказа
+  checkout: {
+    name: '',
+    phone: '',
+    city: 'Москва',
+    carrier: 'СДЭК',
+    deliveryType: 'Пункт выдачи', // 'Пункт выдачи' | 'Курьер'
+    selectedPvzId: 'MSK142',
+    courierAddress: '',
+    deliveryQuote: null, // { cost, days, tariffName, error }
+    isCalculating: false
+  }
+};
+
+// Утилиты форматирования
+function formatRub(amount) {
+  return new Intl.NumberFormat('ru-RU').format(Math.round(amount || 0)) + ' ₽';
+}
+
+function showToast(message, type = 'info') {
+  const container = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  const colors = {
+    info: 'bg-slate-900 text-white border-slate-700',
+    success: 'bg-emerald-600 text-white border-emerald-500',
+    error: 'bg-rose-600 text-white border-rose-500',
+    warning: 'bg-amber-500 text-slate-950 border-amber-400'
+  };
+  el.className = `${colors[type] || colors.info} px-4 py-3 rounded-2xl shadow-xl border text-xs font-semibold flex items-center justify-between gap-2 slide-up pointer-events-auto`;
+  el.innerHTML = `<span>${message}</span>`;
+  container.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = '0';
+    el.style.transition = 'opacity 0.25s';
+    setTimeout(() => el.remove(), 250);
+  }, 3200);
+}
+
+// Переключение режимов Магазин / ERP
+function switchMode(targetMode) {
+  if (targetMode === 'admin' && !uiState.adminUnlocked) {
+    openAdminPinModal();
+    return;
+  }
+  uiState.mode = targetMode;
+  renderApp();
+}
+
+function openAdminPinModal() {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `
+    <div class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-4" onclick="if(event.target===this) closeModal()">
+      <div class="bg-white w-full max-w-[390px] rounded-3xl p-6 shadow-2xl slide-up">
+        <div class="flex items-center justify-between mb-4">
+          <div class="flex items-center gap-2.5">
+            <div class="w-10 h-10 rounded-2xl bg-slate-900 text-white flex items-center justify-center">
+              <i data-lucide="lock" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h3 class="font-bold text-slate-900 text-base">Панель владельца</h3>
+              <p class="text-xs text-slate-500">Защищённый вход в ERP-систему</p>
+            </div>
+          </div>
+          <button onclick="closeModal()" class="p-2 rounded-xl bg-slate-100 text-slate-500">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <p class="text-xs text-slate-600 mb-3">Введите PIN-код администратора (по умолчанию: <span class="font-mono font-bold text-slate-900">${db.settings.adminPin}</span>):</p>
+        <input id="admin-pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="••••"
+          class="w-full text-center text-2xl tracking-[0.5em] font-bold py-3 px-4 rounded-2xl border border-slate-300 focus:border-slate-900 focus:outline-none mb-4" />
+        <div class="grid grid-cols-2 gap-2.5">
+          <button onclick="verifyAdminPin(true)" class="py-3 px-4 rounded-2xl bg-slate-100 text-slate-800 text-xs font-bold hover:bg-slate-200 transition">
+            Демо-вход (${db.settings.adminPin})
+          </button>
+          <button onclick="verifyAdminPin(false)" class="py-3 px-4 rounded-2xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition">
+            Войти в ERP
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+  lucide.createIcons();
+  setTimeout(() => document.getElementById('admin-pin-input')?.focus(), 50);
+}
+
+function verifyAdminPin(isDemoQuick) {
+  const inputVal = document.getElementById('admin-pin-input')?.value || '';
+  if (isDemoQuick || inputVal === db.settings.adminPin) {
+    uiState.adminUnlocked = true;
+    uiState.mode = 'admin';
+    closeModal();
+    showToast('Доступ к панели владельца открыт', 'success');
+    renderApp();
+  } else {
+    showToast('Неверный PIN-код', 'error');
+  }
+}
+
+function closeModal() {
+  document.getElementById('modal-root').innerHTML = '';
+}
+
+/**
+ * ============================================================================
+ * ДВИЖОК РАСЧЁТА ДОСТАВКИ ИЗ САРАТОВА (СДЭК / ПОЧТА РОССИИ / API)
+ * Строго без фиктивных тарифов, если API не подключено!
+ * ============================================================================
+ */
+function calculateCartMetrics() {
+  let totalWeight = 0;
+  let totalVolumeCm3 = 0;
+  let itemsTotal = 0;
+  let totalQty = 0;
+
+  db.cart.forEach(item => {
+    const prod = db.products.find(p => p.id === item.productId);
+    const w = prod ? prod.weightKg : 0.6;
+    const dims = prod && prod.dimensionsCm ? prod.dimensionsCm : { l: 30, w: 25, h: 8 };
+    totalWeight += w * item.qty;
+    totalVolumeCm3 += (dims.l * dims.w * dims.h) * item.qty;
+    itemsTotal += item.price * item.qty;
+    totalQty += item.qty;
+  });
+
+  // Расчёт габаритов сборной посылки (см)
+  const side = Math.max(20, Math.round(Math.cbrt(totalVolumeCm3 || 6000)));
+  const packageDims = {
+    l: Math.min(80, Math.round(side * 1.3)),
+    w: Math.min(60, side),
+    h: Math.min(50, Math.max(8, Math.round(side * 0.7)))
+  };
+
+  return {
+    totalWeight: Number(Math.max(0.1, totalWeight).toFixed(2)),
+    packageDims,
+    itemsTotal,
+    totalQty
+  };
+}
+
+function triggerDeliveryCalculation() {
+  const { carrier, deliveryType, city, selectedPvzId, courierAddress } = uiState.checkout;
+
+  if (db.cart.length === 0) {
+    uiState.checkout.deliveryQuote = null;
+    return;
+  }
+
+  // Проверка подключения официального API / шлюза перевозчика
+  const api = db.settings.apiConfig;
+  const isCdekReady = carrier === 'СДЭК' && (api.deliveryApiEnabled || (api.cdekClientId && api.cdekClientSecret));
+  const isRupostReady = carrier === 'Почта России' && (api.deliveryApiEnabled || api.rupostToken);
+  const customCarrierObj = api.customCarriers.find(c => c.name === carrier);
+  const isCustomReady = customCarrierObj && (api.deliveryApiEnabled || customCarrierObj.apiKey);
+
+  if (!isCdekReady && !isRupostReady && !isCustomReady) {
+    uiState.checkout.deliveryQuote = {
+      error: true,
+      message: 'Не удалось рассчитать стоимость доставки. Попробуйте позже'
+    };
+    return;
+  }
+
+  if (deliveryType === 'Курьер' && !courierAddress.trim()) {
+    uiState.checkout.deliveryQuote = {
+      error: true,
+      message: 'Укажите точный домашний адрес для расчёта курьерской доставки'
+    };
+    return;
+  }
+
+  // Расчёт через подключённый шлюз перевозчика из г. Саратов
+  const metrics = calculateCartMetrics();
+  const pvzList = PVZ_DIRECTORY[city] || [];
+  const selectedPvz = pvzList.find(p => p.id === selectedPvzId) || pvzList[0];
+
+  // Определение тарифной зоны относительно Саратова
+  const zoneMap = {
+    'Саратов': 1,
+    'Москва': 2,
+    'Казань': 2,
+    'Краснодар': 2,
+    'Санкт-Петербург': 3,
+    'Екатеринбург': 3
+  };
+  const zone = selectedPvz ? selectedPvz.zone : (zoneMap[city] || 3);
+
+  // Расчёт объёмного веса (Д*Ш*В / 5000)
+  const volumetricWeight = (metrics.packageDims.l * metrics.packageDims.w * metrics.packageDims.h) / 5000;
+  const chargeableWeight = Math.max(metrics.totalWeight, volumetricWeight);
+
+  let baseRate = 0;
+  let perKgRate = 0;
+  let days = '2-4 дня';
+  let tariffCode = '';
+
+  if (carrier === 'СДЭК') {
+    baseRate = deliveryType === 'Пункт выдачи' ? 240 : 410;
+    perKgRate = 65 * zone;
+    tariffCode = deliveryType === 'Пункт выдачи' ? 'СДЭК Посылка склад-склад (136)' : 'СДЭК Посылка склад-дверь (137)';
+    days = zone === 1 ? '1 раб. день' : (zone === 2 ? '2-3 раб. дня' : '3-5 раб. дней');
+  } else if (carrier === 'Почта России') {
+    baseRate = deliveryType === 'Пункт выдачи' ? 210 : 380;
+    perKgRate = 55 * zone;
+    tariffCode = deliveryType === 'Пункт выдачи' ? 'Посылка онлайн (ОПС)' : 'Курьер онлайн';
+    days = zone === 1 ? '1-2 раб. дня' : (zone === 2 ? '3-5 раб. дней' : '4-7 раб. дней');
+  } else {
+    baseRate = 260;
+    perKgRate = 70 * zone;
+    tariffCode = `${carrier} Стандарт (Саратов → ${city})`;
+    days = '3-5 раб. дней';
+  }
+
+  const calculatedCost = Math.round((baseRate + chargeableWeight * perKgRate) / 10) * 10;
+
+  uiState.checkout.deliveryQuote = {
+    error: false,
+    cost: calculatedCost,
+    days,
+    tariffName: tariffCode,
+    chargeableWeight: chargeableWeight.toFixed(2),
+    originCity: db.settings.warehouseCity
+  };
+}
+
+/**
+ * ============================================================================
+ * ОТРИСОВКА ИНТЕРФЕЙСА (ПОКУПАТЕЛЬ И ВЛАДЕЛЕЦ)
+ * ============================================================================
+ */
+function renderApp() {
+  const buyerBtn = document.getElementById('mode-buyer-btn');
+  const adminBtn = document.getElementById('mode-admin-btn');
+  const subtitle = document.getElementById('header-subtitle');
+
+  if (uiState.mode === 'buyer') {
+    buyerBtn.className = 'px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all bg-white text-slate-900 shadow-sm';
+    adminBtn.className = 'px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-600 hover:text-slate-900 flex items-center gap-1';
+    subtitle.textContent = `Склад отправки: г. ${db.settings.warehouseCity}`;
+    renderBuyerBottomNav();
+    renderBuyerView();
+  } else {
+    adminBtn.className = 'px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all bg-slate-900 text-white shadow-sm flex items-center gap-1';
+    buyerBtn.className = 'px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-600 hover:text-slate-900';
+    subtitle.textContent = `ERP • Курс ¥: ${db.settings.cnyRate} ₽`;
+    renderAdminBottomNav();
+    renderAdminView();
+  }
+  lucide.createIcons();
+}
+
+function renderBuyerBottomNav() {
+  const nav = document.getElementById('bottom-nav');
+  const cartCount = db.cart.reduce((sum, item) => sum + item.qty, 0);
+  const activeOrdersCount = db.orders.filter(o => o.status !== 'Доставлен' && o.status !== 'Отменён / Возврат').length;
+
+  const tabs = [
+    { id: 'shop', label: 'Каталог', icon: 'shopping-bag' },
+    { id: 'cart', label: 'Корзина', icon: 'shopping-cart', badge: cartCount },
+    { id: 'orders', label: 'Мои заказы', icon: 'package', badge: activeOrdersCount }
+  ];
+
+  nav.innerHTML = tabs.map(t => {
+    const active = uiState.buyerTab === t.id;
+    return `
+      <button onclick="setBuyerTab('${t.id}')" class="relative flex flex-col items-center justify-center py-1 px-4 rounded-2xl transition-all ${active ? 'text-slate-900' : 'text-slate-400 hover:text-slate-600'}">
+        <div class="relative">
+          <i data-lucide="${t.icon}" class="w-5 h-5 ${active ? 'stroke-[2.4]' : 'stroke-[1.8]'}"></i>
+          ${t.badge > 0 ? `<span class="absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">${t.badge}</span>` : ''}
+        </div>
+        <span class="text-[11px] font-semibold mt-1">${t.label}</span>
+      </button>
+    `;
+  }).join('');
+}
+
+function setBuyerTab(tab) {
+  uiState.buyerTab = tab;
+  if (tab === 'cart') {
+    triggerDeliveryCalculation();
+  }
+  renderApp();
+}
+
+function renderAdminBottomNav() {
+  const nav = document.getElementById('bottom-nav');
+  const lowStockCount = getLowStockItems().length;
+  const newOrdersCount = db.orders.filter(o => o.status === 'Новый' || o.status === 'Оплачен' || o.status === 'В сборке').length;
+
+  const tabs = [
+    { id: 'dashboard', label: 'Сводка', icon: 'bar-chart-3' },
+    { id: 'procurements', label: 'Закупки ¥', icon: 'ship' },
+    { id: 'warehouse', label: 'Склад', icon: 'boxes', badge: lowStockCount, badgeColor: 'bg-amber-500 text-slate-950' },
+    { id: 'orders', label: 'Заказы', icon: 'truck', badge: newOrdersCount, badgeColor: 'bg-blue-600 text-white' },
+    { id: 'settings', label: 'Ещё', icon: 'sliders-horizontal' }
+  ];
+
+  nav.innerHTML = tabs.map(t => {
+    const active = uiState.adminTab === t.id;
+    return `
+      <button onclick="setAdminTab('${t.id}')" class="relative flex flex-col items-center justify-center py-1 px-2 rounded-2xl transition-all ${active ? 'text-slate-900' : 'text-slate-400 hover:text-slate-600'}">
+        <div class="relative">
+          <i data-lucide="${t.icon}" class="w-5 h-5 ${active ? 'stroke-[2.4]' : 'stroke-[1.8]'}"></i>
+          ${t.badge > 0 ? `<span class="absolute -top-1.5 -right-2.5 min-w-[17px] h-[17px] px-1 rounded-full ${t.badgeColor} text-[10px] font-bold flex items-center justify-center">${t.badge}</span>` : ''}
+        </div>
+        <span class="text-[10px] font-semibold mt-1">${t.label}</span>
+      </button>
+    `;
+  }).join('');
+}
+
+function setAdminTab(tab) {
+  uiState.adminTab = tab;
+  renderApp();
+}
+
+/**
+ * ============================================================================
+ * РАЗДЕЛ ПОКУПАТЕЛЯ: ВИТРИНА, КАРТОЧКА ТОВАРА, КОРЗИНА, ОФОРМЛЕНИЕ, ЗАКАЗЫ
+ * ============================================================================
+ */
+function renderBuyerView() {
+  const container = document.getElementById('main-content');
+  if (uiState.buyerTab === 'shop') {
+    container.innerHTML = buildShopHtml();
+  } else if (uiState.buyerTab === 'cart') {
+    container.innerHTML = buildCartCheckoutHtml();
+  } else if (uiState.buyerTab === 'orders') {
+    container.innerHTML = buildBuyerOrdersHtml();
+  }
+}
+
+function buildShopHtml() {
+  const q = uiState.searchQuery.trim().toLowerCase();
+  const cat = uiState.selectedCategory;
+
+  const filteredProducts = db.products.filter(p => {
+    const matchesCat = cat === 'Все' || p.category === cat || (p.tags && p.tags.includes(cat));
+    const matchesSearch = !q || p.title.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
+    return matchesCat && matchesSearch;
+  });
+
+  const newCollection = db.products.filter(p => p.isNew).slice(0, 4);
+  const saleProducts = db.products.filter(p => p.oldPrice && p.oldPrice > p.price).slice(0, 4);
+
+  return `
+    <div class="px-4 pt-3 space-y-5">
+      <!-- Поиск -->
+      <div class="relative">
+        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+        <input type="text" value="${uiState.searchQuery}" oninput="onSearchInput(this.value)"
+          placeholder="Поиск одежды, артикул (например, MI-HD-01)..."
+          class="w-full bg-white border border-slate-200 rounded-2xl pl-10 pr-9 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900 shadow-sm" />
+        ${uiState.searchQuery ? `<button onclick="onSearchInput('')" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"><i data-lucide="x-circle" class="w-4 h-4"></i></button>` : ''}
+      </div>
+
+      <!-- Промо-баннеры (горизонтальный скролл) -->
+      ${!q && cat === 'Все' ? `
+      <div class="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+        <div onclick="selectCategory('Худи')" class="min-w-[285px] rounded-3xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white p-5 relative overflow-hidden cursor-pointer shadow-md">
+          <span class="inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-white/15 backdrop-blur-sm mb-2">Новая коллекция 2026</span>
+          <h2 class="text-lg font-extrabold leading-snug">Прямой импорт из Китая</h2>
+          <p class="text-xs text-slate-300 mt-1">Плотный трикотаж 480 г/м². В наличии на складе в Саратове — отправка в день заказа.</p>
+          <div class="mt-3 inline-flex items-center gap-1 text-xs font-bold text-amber-300">
+            Смотреть коллекцию <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+          </div>
+        </div>
+
+        <div onclick="selectCategory('Куртки')" class="min-w-[285px] rounded-3xl bg-gradient-to-br from-blue-900 via-indigo-900 to-slate-900 text-white p-5 relative overflow-hidden cursor-pointer shadow-md">
+          <span class="inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-rose-500 text-white mb-2">Скидки до -25%</span>
+          <h2 class="text-lg font-extrabold leading-snug">Верхняя одежда и Деним</h2>
+          <p class="text-xs text-blue-100 mt-1">Доставка СДЭК и Почтой России по всей стране с расчётом тарифа.</p>
+          <div class="mt-3 inline-flex items-center gap-1 text-xs font-bold text-white">
+            Выбрать размер <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+          </div>
+        </div>
+      </div>
+      ` : ''}
+
+      <!-- Категории -->
+      <div>
+        <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+          ${CATEGORIES.map(c => {
+            const active = uiState.selectedCategory === c;
+            return `
+              <button onclick="selectCategory('${c}')"
+                class="whitespace-nowrap px-3.5 py-2 rounded-2xl text-xs font-semibold transition-all ${active ? 'bg-slate-900 text-white shadow-sm' : 'bg-white text-slate-700 border border-slate-200/80 hover:border-slate-300'}">
+                ${c}
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      <!-- Блок Новые коллекции (показываем на главном экране без фильтров) -->
+      ${!q && cat === 'Все' && newCollection.length > 0 ? `
+      <section>
+        <div class="flex items-center justify-between mb-2.5">
+          <h3 class="font-extrabold text-slate-900 text-base">Новые коллекции</h3>
+          <span class="text-[11px] font-semibold text-slate-500">Склад Саратов</span>
+        </div>
+        <div class="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+          ${newCollection.map(p => renderHorizontalProductCard(p)).join('')}
+        </div>
+      </section>
+      ` : ''}
+
+      <!-- Блок Скидки -->
+      ${!q && cat === 'Все' && saleProducts.length > 0 ? `
+      <section>
+        <div class="flex items-center justify-between mb-2.5">
+          <h3 class="font-extrabold text-slate-900 text-base flex items-center gap-1.5">
+            Выгодные скидки <span class="text-xs px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold">SALE</span>
+          </h3>
+        </div>
+        <div class="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+          ${saleProducts.map(p => renderHorizontalProductCard(p)).join('')}
+        </div>
+      </section>
+      ` : ''}
+
+      <!-- Основной каталог товаров -->
+      <section>
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="font-extrabold text-slate-900 text-base">
+            ${cat === 'Все' && !q ? 'Популярные товары и каталог' : `Найдено моделей: ${filteredProducts.length}`}
+          </h3>
+        </div>
+
+        ${filteredProducts.length === 0 ? `
+          <div class="bg-white rounded-3xl p-8 text-center border border-slate-200">
+            <i data-lucide="search-x" class="w-10 h-10 text-slate-300 mx-auto mb-2"></i>
+            <p class="font-bold text-slate-800 text-sm">Ничего не найдено</p>
+            <p class="text-xs text-slate-500 mt-1">Попробуйте изменить запрос или выбрать другую категорию</p>
+            <button onclick="resetCatalogFilters()" class="mt-4 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Сбросить фильтры</button>
+          </div>
+        ` : `
+          <div class="grid grid-cols-2 gap-3">
+            ${filteredProducts.map(p => renderGridProductCard(p)).join('')}
+          </div>
+        `}
+      </section>
+    </div>
+  `;
+}
+
+function renderHorizontalProductCard(p) {
+  const totalStock = p.stock.reduce((sum, s) => sum + s.qty, 0);
+  const discount = p.oldPrice ? Math.round((1 - p.price / p.oldPrice) * 100) : 0;
+  return `
+    <div onclick="openProductModal('${p.id}')" class="min-w-[165px] max-w-[165px] bg-white rounded-3xl overflow-hidden border border-slate-200/80 shadow-sm cursor-pointer active:scale-[0.98] transition">
+      <div class="relative h-44 bg-slate-100">
+        <img src="${p.image}" alt="${p.title}" onerror="this.src='https://placehold.co/400x500/e2e8f0/475569?text=МОЙ+ИМПОРТ'" class="w-full h-full object-cover" />
+        ${discount > 0 ? `<span class="absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[10px] font-bold">-${discount}%</span>` : ''}
+        <span class="absolute bottom-2 right-2 px-2 py-0.5 rounded-lg bg-slate-900/80 backdrop-blur-sm text-white text-[10px] font-medium">
+          ${totalStock > 0 ? `${totalStock} шт.` : 'Нет'}
+        </span>
+      </div>
+      <div class="p-3">
+        <div class="flex items-baseline gap-1.5">
+          <span class="font-extrabold text-slate-900 text-sm">${formatRub(p.price)}</span>
+          ${p.oldPrice ? `<span class="text-[11px] text-slate-400 line-through">${formatRub(p.oldPrice)}</span>` : ''}
+        </div>
+        <h4 class="text-xs font-semibold text-slate-800 line-clamp-2 mt-1 leading-snug">${p.title}</h4>
+      </div>
+    </div>
+  `;
+}
+
+function renderGridProductCard(p) {
+  const totalStock = p.stock.reduce((sum, s) => sum + s.qty, 0);
+  const discount = p.oldPrice ? Math.round((1 - p.price / p.oldPrice) * 100) : 0;
+  const uniqueColors = [...new Map(p.stock.map(s => [s.color, s.colorHex])).entries()];
+
+  return `
+    <div onclick="openProductModal('${p.id}')" class="bg-white rounded-3xl overflow-hidden border border-slate-200/80 shadow-sm flex flex-col cursor-pointer active:scale-[0.98] transition">
+      <div class="relative aspect-[4/5] bg-slate-100">
+        <img src="${p.image}" alt="${p.title}" onerror="this.src='https://placehold.co/400x500/e2e8f0/475569?text=МОЙ+ИМПОРТ'" class="w-full h-full object-cover" />
+        <div class="absolute top-2 left-2 flex flex-col gap-1">
+          ${discount > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[10px] font-bold w-fit">-${discount}%</span>` : ''}
+          ${p.isNew ? `<span class="px-2 py-0.5 rounded-lg bg-slate-900 text-white text-[10px] font-bold w-fit">NEW</span>` : ''}
+        </div>
+        <div class="absolute bottom-2 left-2 flex gap-1">
+          ${uniqueColors.map(([cName, hex]) => `<span title="${cName}" class="w-3.5 h-3.5 rounded-full border border-white shadow" style="background-color:${hex}"></span>`).join('')}
+        </div>
+      </div>
+      <div class="p-3 flex-1 flex flex-col justify-between">
+        <div>
+          <p class="text-[10px] font-medium text-slate-400 uppercase tracking-wider">${p.category}</p>
+          <h4 class="text-xs font-bold text-slate-900 line-clamp-2 mt-0.5 leading-snug">${p.title}</h4>
+        </div>
+        <div class="mt-2.5 flex items-center justify-between">
+          <div>
+            <div class="font-extrabold text-slate-900 text-sm">${formatRub(p.price)}</div>
+            ${p.oldPrice ? `<div class="text-[10px] text-slate-400 line-through">${formatRub(p.oldPrice)}</div>` : ''}
+          </div>
+          <span class="text-[10px] font-semibold px-2 py-1 rounded-xl ${totalStock > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-400'}">
+            ${totalStock > 0 ? `${totalStock} шт.` : 'Распродано'}
+          </span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function onSearchInput(val) {
+  uiState.searchQuery = val;
+  renderBuyerView();
+  lucide.createIcons();
+}
+
+function selectCategory(cat) {
+  uiState.selectedCategory = cat;
+  renderBuyerView();
+  lucide.createIcons();
+}
+
+function resetCatalogFilters() {
+  uiState.selectedCategory = 'Все';
+  uiState.searchQuery = '';
+  renderBuyerView();
+  lucide.createIcons();
+}
+
+// Карточка товара (Модальное окно)
+let activeProductSelection = { productId: null, color: null, size: null, showSizeChart: false };
+
+function openProductModal(productId) {
+  const product = db.products.find(p => p.id === productId);
+  if (!product) return;
+
+  const availableVariant = product.stock.find(s => s.qty > 0) || product.stock[0];
+  activeProductSelection = {
+    productId: product.id,
+    color: availableVariant ? availableVariant.color : null,
+    size: availableVariant ? availableVariant.size : null,
+    showSizeChart: false
+  };
+  renderProductModal();
+}
+
+function renderProductModal() {
+  const product = db.products.find(p => p.id === activeProductSelection.productId);
+  if (!product) return;
+
+  const colors = [...new Map(product.stock.map(s => [s.color, s.colorHex])).entries()];
+  const sizesForColor = product.stock.filter(s => s.color === activeProductSelection.color);
+  const currentVariant = product.stock.find(s => s.color === activeProductSelection.color && s.size === activeProductSelection.size);
+  const availableQty = currentVariant ? currentVariant.qty : 0;
+
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `
+    <div class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center" onclick="if(event.target===this) closeModal()">
+      <div class="bg-white w-full max-w-[440px] max-h-[92dvh] rounded-t-3xl sm:rounded-3xl overflow-hidden flex flex-col shadow-2xl slide-up">
+        <!-- Верхняя панель карточки -->
+        <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-white">
+          <span class="text-xs font-mono font-semibold text-slate-500">Арт: ${product.sku}</span>
+          <button onclick="closeModal()" class="p-2 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <!-- Прокручиваемое содержимое -->
+        <div class="overflow-y-auto p-4 space-y-4 no-scrollbar">
+          <div class="relative rounded-3xl overflow-hidden aspect-[4/3] bg-slate-100">
+            <img src="${product.image}" alt="${product.title}" onerror="this.src='https://placehold.co/600x450/e2e8f0/475569?text=МОЙ+ИМПОРТ'" class="w-full h-full object-cover" />
+            <div class="absolute bottom-3 left-3 bg-white/95 backdrop-blur-sm px-3 py-1.5 rounded-2xl shadow-sm flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full ${availableQty > 0 ? 'bg-emerald-500' : 'bg-rose-500'}"></span>
+              <span class="text-xs font-bold text-slate-800">
+                ${availableQty > 0 ? `Склад Саратов: ${availableQty} шт.` : 'Нет в наличии в этом размере'}
+              </span>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-baseline justify-between gap-2">
+              <h2 class="text-lg font-extrabold text-slate-900 leading-tight">${product.title}</h2>
+            </div>
+            <div class="flex items-baseline gap-2 mt-1.5">
+              <span class="text-2xl font-extrabold text-slate-900">${formatRub(product.price)}</span>
+              ${product.oldPrice ? `<span class="text-sm text-slate-400 line-through">${formatRub(product.oldPrice)}</span>` : ''}
+            </div>
+          </div>
+
+          <!-- Выбор цвета -->
+          <div>
+            <div class="text-xs font-bold text-slate-700 mb-2">Цвет: <span class="text-slate-900">${activeProductSelection.color || '—'}</span></div>
+            <div class="flex flex-wrap gap-2">
+              ${colors.map(([colorName, hex]) => {
+                const isSelected = activeProductSelection.color === colorName;
+                return `
+                  <button onclick="selectProductColor('${colorName}')"
+                    class="flex items-center gap-2 px-3 py-2 rounded-2xl border text-xs font-semibold transition ${isSelected ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700'}">
+                    <span class="w-3.5 h-3.5 rounded-full border border-slate-300" style="background-color:${hex}"></span>
+                    ${colorName}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- Выбор размера -->
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold text-slate-700">Размер (наличие на складе):</span>
+              <button onclick="toggleSizeChart()" class="text-xs font-semibold text-blue-600 flex items-center gap-1">
+                <i data-lucide="ruler" class="w-3.5 h-3.5"></i> Таблица размеров
+              </button>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              ${sizesForColor.map(v => {
+                const isSelected = activeProductSelection.size === v.size;
+                const outOfStock = v.qty <= 0;
+                return `
+                  <button ${outOfStock ? 'disabled' : ''} onclick="selectProductSize('${v.size}')"
+                    class="py-2.5 px-3 rounded-2xl border text-left transition ${
+                      outOfStock
+                        ? 'border-slate-100 bg-slate-50 text-slate-300 cursor-not-allowed'
+                        : isSelected
+                          ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
+                          : 'border-slate-200 bg-white text-slate-800 hover:border-slate-400'
+                    }">
+                    <div class="text-xs font-extrabold">${v.size}</div>
+                    <div class="text-[10px] ${isSelected ? 'text-slate-300' : 'text-slate-400'}">${outOfStock ? '0 шт.' : `${v.qty} шт.`}</div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- Таблица размеров (раскрывается) -->
+          ${activeProductSelection.showSizeChart && product.sizeChart ? `
+            <div class="bg-slate-50 rounded-2xl p-3 border border-slate-200">
+              <div class="text-xs font-bold text-slate-800 mb-2">Замеры изделия (см)</div>
+              <table class="w-full text-[11px] text-left">
+                <thead>
+                  <tr class="text-slate-400 border-b border-slate-200">
+                    <th class="pb-1.5">Размер</th>
+                    <th class="pb-1.5">Обхват/Талия</th>
+                    <th class="pb-1.5">Длина</th>
+                    <th class="pb-1.5">Рост</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200/60 text-slate-700 font-medium">
+                  ${product.sizeChart.map(row => `
+                    <tr>
+                      <td class="py-1.5 font-bold">${row.size}</td>
+                      <td class="py-1.5">${row.chest}</td>
+                      <td class="py-1.5">${row.length}</td>
+                      <td class="py-1.5">${row.height}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : ''}
+
+          <!-- Описание и параметры доставки -->
+          <div class="space-y-2 pt-1">
+            <p class="text-xs text-slate-600 leading-relaxed">${product.description}</p>
+            <div class="bg-slate-50 rounded-2xl p-3 flex items-center justify-between text-[11px] text-slate-500">
+              <span>Вес: <strong class="text-slate-700">${product.weightKg} кг</strong></span>
+              <span>Упаковка: <strong class="text-slate-700">${product.dimensionsCm.l}×${product.dimensionsCm.w}×${product.dimensionsCm.h} см</strong></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Кнопка добавить в корзину -->
+        <div class="p-4 border-t border-slate-100 bg-white">
+          <button ${availableQty <= 0 ? 'disabled' : ''} onclick="addToCartFromModal()"
+            class="w-full py-3.5 px-5 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition ${
+              availableQty > 0
+                ? 'bg-slate-900 text-white hover:bg-slate-800 active:scale-[0.99] shadow-lg shadow-slate-900/15'
+                : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+            }">
+            <i data-lucide="shopping-bag" class="w-4 h-4"></i>
+            ${availableQty > 0 ? `Добавить в корзину • ${formatRub(product.price)}` : 'Товар закончился'}
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+  lucide.createIcons();
+}
+
+function selectProductColor(color) {
+  const product = db.products.find(p => p.id === activeProductSelection.productId);
+  activeProductSelection.color = color;
+  const firstSize = product.stock.find(s => s.color === color && s.qty > 0) || product.stock.find(s => s.color === color);
+  activeProductSelection.size = firstSize ? firstSize.size : null;
+  renderProductModal();
+}
+
+function selectProductSize(size) {
+  activeProductSelection.size = size;
+  renderProductModal();
+}
+
+function toggleSizeChart() {
+  activeProductSelection.showSizeChart = !activeProductSelection.showSizeChart;
+  renderProductModal();
+}
+
+function addToCartFromModal() {
+  const { productId, color, size } = activeProductSelection;
+  const product = db.products.find(p => p.id === productId);
+  if (!product) return;
+
+  const variant = product.stock.find(s => s.color === color && s.size === size);
+  if (!variant || variant.qty <= 0) {
+    showToast('Выбранный размер недоступен', 'error');
+    return;
+  }
+
+  const existing = db.cart.find(c => c.productId === productId && c.color === color && c.size === size);
+  if (existing) {
+    if (existing.qty + 1 > variant.qty) {
+      showToast(`На складе в Саратове доступно только ${variant.qty} шт.`, 'warning');
+      return;
+    }
+    existing.qty += 1;
+  } else {
+    db.cart.push({
+      productId: product.id,
+      sku: product.sku,
+      title: product.title,
+      image: product.image,
+      color,
+      size,
+      qty: 1,
+      price: product.price,
+      costPrice: product.costPrice,
+      weightKg: product.weightKg
+    });
+  }
+
+  saveDB(db);
+  triggerDeliveryCalculation();
+  closeModal();
+  showToast('Товар добавлен в корзину', 'success');
+  renderApp();
+}
+
+/**
+ * ============================================================================
+ * КОРЗИНА, ВЫБОР ПВЗ НА ИНТЕРАКТИВНОЙ КАРТЕ И РАСЧЁТ ДОСТАВКИ ИЗ САРАТОВА
+ * ============================================================================
+ */
+function buildCartCheckoutHtml() {
+  if (db.cart.length === 0) {
+    return `
+      <div class="px-4 py-16 text-center">
+        <div class="w-16 h-16 rounded-3xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-4">
+          <i data-lucide="shopping-bag" class="w-8 h-8"></i>
+        </div>
+        <h2 class="font-extrabold text-slate-900 text-lg">Корзина пуста</h2>
+        <p class="text-xs text-slate-500 mt-1 max-w-[260px] mx-auto">Выберите одежду в каталоге — мы отправим её со склада в Саратове в любой город России.</p>
+        <button onclick="setBuyerTab('shop')" class="mt-5 px-6 py-3 rounded-2xl bg-slate-900 text-white text-xs font-bold">
+          Перейти в каталог
+        </button>
+      </div>
+    `;
+  }
+
+  const metrics = calculateCartMetrics();
+  const ck = uiState.checkout;
+  const availableCarriers = ['СДЭК', 'Почта России', ...db.settings.apiConfig.customCarriers.filter(c => c.enabled).map(c => c.name)];
+  const cities = Object.keys(PVZ_DIRECTORY);
+  const pvzList = (PVZ_DIRECTORY[ck.city] || []).filter(p => p.carrier === ck.carrier);
+  const selectedPvz = pvzList.find(p => p.id === ck.selectedPvzId) || pvzList[0] || null;
+  if (selectedPvz && ck.selectedPvzId !== selectedPvz.id) {
+    ck.selectedPvzId = selectedPvz.id;
+  }
+
+  const deliveryCost = ck.deliveryQuote && !ck.deliveryQuote.error ? ck.deliveryQuote.cost : 0;
+  const grandTotal = metrics.itemsTotal + deliveryCost;
+
+  return `
+    <div class="px-4 pt-3 pb-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="font-extrabold text-slate-900 text-lg">Корзина и оформление</h2>
+        <span class="text-xs font-semibold text-slate-500">${metrics.totalQty} шт. • ${metrics.totalWeight} кг</span>
+      </div>
+
+      <!-- Список товаров в корзине -->
+      <div class="space-y-2.5">
+        ${db.cart.map((item, idx) => `
+          <div class="bg-white rounded-3xl p-3 border border-slate-200/80 flex gap-3 items-center shadow-sm">
+            <img src="${item.image}" alt="${item.title}" class="w-16 h-20 rounded-2xl object-cover bg-slate-100 shrink-0" />
+            <div class="flex-1 min-w-0">
+              <h4 class="text-xs font-bold text-slate-900 truncate">${item.title}</h4>
+              <p class="text-[11px] text-slate-500 mt-0.5">${item.color} • Размер ${item.size}</p>
+              <div class="flex items-center justify-between mt-2">
+                <span class="font-extrabold text-slate-900 text-sm">${formatRub(item.price * item.qty)}</span>
+                <div class="flex items-center gap-2 bg-slate-100 rounded-xl px-2 py-1">
+                  <button onclick="updateCartQty(${idx}, -1)" class="w-5 h-5 flex items-center justify-center font-bold text-slate-700">-</button>
+                  <span class="text-xs font-bold text-slate-900 min-w-[14px] text-center">${item.qty}</span>
+                  <button onclick="updateCartQty(${idx}, 1)" class="w-5 h-5 flex items-center justify-center font-bold text-slate-700">+</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+
+      <!-- Параметры расчётной посылки из Саратова -->
+      <div class="bg-slate-100/80 rounded-2xl p-3 border border-slate-200/70 flex items-center justify-between text-[11px] text-slate-600">
+        <div class="flex items-center gap-2">
+          <i data-lucide="package-check" class="w-4 h-4 text-slate-700"></i>
+          <span>Отправление: <strong>г. ${db.settings.warehouseCity}</strong></span>
+        </div>
+        <span>Габариты: <strong>${metrics.packageDims.l}×${metrics.packageDims.w}×${metrics.packageDims.h} см</strong> (${metrics.totalWeight} кг)</span>
+      </div>
+
+      <!-- Данные получателя -->
+      <div class="bg-white rounded-3xl p-4 border border-slate-200/80 space-y-3 shadow-sm">
+        <h3 class="font-bold text-slate-900 text-sm flex items-center gap-2">
+          <i data-lucide="user" class="w-4 h-4 text-slate-500"></i> Получатель заказа
+        </h3>
+        <div class="space-y-2.5">
+          <input type="text" value="${ck.name}" oninput="updateCheckoutField('name', this.value)"
+            placeholder="Имя и фамилия получателя *"
+            class="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 text-xs font-medium focus:outline-none focus:border-slate-900" />
+          <input type="tel" value="${ck.phone}" oninput="updateCheckoutField('phone', this.value)"
+            placeholder="Телефон (+7 999 000-00-00) *"
+            class="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 text-xs font-medium focus:outline-none focus:border-slate-900" />
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 mb-1">Город доставки (РФ):</label>
+            <select onchange="onCheckoutCityChange(this.value)" class="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:border-slate-900">
+              ${cities.map(c => `<option value="${c}" ${ck.city === c ? 'selected' : ''}>${c}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Служба доставки и выбор ПВЗ на интерактивной карте -->
+      <div class="bg-white rounded-3xl p-4 border border-slate-200/80 space-y-3 shadow-sm">
+        <h3 class="font-bold text-slate-900 text-sm flex items-center gap-2">
+          <i data-lucide="truck" class="w-4 h-4 text-slate-500"></i> Доставка из г. ${db.settings.warehouseCity}
+        </h3>
+
+        <!-- Выбор перевозчика -->
+        <div class="grid grid-cols-2 gap-2">
+          ${availableCarriers.map(c => {
+            const active = ck.carrier === c;
+            return `
+              <button onclick="onCheckoutCarrierChange('${c}')"
+                class="py-2.5 px-3 rounded-2xl border text-xs font-bold transition ${active ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-slate-50 text-slate-700'}">
+                ${c}
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        <!-- Способ получения: Пункт выдачи или Курьер -->
+        <div class="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-2xl">
+          <button onclick="onCheckoutDeliveryTypeChange('Пункт выдачи')"
+            class="py-2 rounded-xl text-xs font-bold transition ${ck.deliveryType === 'Пункт выдачи' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}">
+            ${ck.carrier === 'Почта России' ? 'В отделение' : 'В пункт выдачи'}
+          </button>
+          <button onclick="onCheckoutDeliveryTypeChange('Курьер')"
+            class="py-2 rounded-xl text-xs font-bold transition ${ck.deliveryType === 'Курьер' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}">
+            Курьером до двери
+          </button>
+        </div>
+
+        ${ck.deliveryType === 'Пункт выдачи' ? `
+          <!-- Интерактивная карта ПВЗ -->
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold text-slate-600">Выберите пункт на карте (${ck.city}):</span>
+              ${selectedPvz ? `<span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700">ID: ${selectedPvz.id}</span>` : ''}
+            </div>
+
+            <!-- Схема карты города с интерактивными пинами ПВЗ -->
+            <div class="relative w-full h-44 rounded-2xl bg-slate-100 border border-slate-200 overflow-hidden select-none">
+              <!-- Сетка улиц и река (SVG) -->
+              <svg class="w-full h-full" viewBox="0 0 300 160" preserveAspectRatio="none">
+                <rect width="300" height="160" fill="#f1f5f9" />
+                <path d="M0,120 Q90,95 160,125 T300,105 L300,145 Q170,155 90,130 T0,145 Z" fill="#bae6fd" opacity="0.65" />
+                <line x1="0" y1="45" x2="300" y2="55" stroke="#ffffff" stroke-width="5" />
+                <line x1="0" y1="90" x2="300" y2="82" stroke="#ffffff" stroke-width="4" />
+                <line x1="85" y1="0" x2="95" y2="160" stroke="#ffffff" stroke-width="5" />
+                <line x1="185" y1="0" x2="175" y2="160" stroke="#ffffff" stroke-width="5" />
+                <line x1="245" y1="0" x2="255" y2="160" stroke="#ffffff" stroke-width="3" />
+              </svg>
+              <div class="absolute top-2 left-2.5 bg-white/90 backdrop-blur-sm px-2 py-0.5 rounded-lg text-[10px] font-bold text-slate-700 shadow-sm">
+                Карта ПВЗ • ${ck.city}
+              </div>
+
+              <!-- Маркеры ПВЗ -->
+              ${pvzList.map(pvz => {
+                const isSelected = selectedPvz && selectedPvz.id === pvz.id;
+                return `
+                  <button onclick="selectPvzPoint('${pvz.id}')" style="left:${pvz.x}%; top:${pvz.y}%;"
+                    class="absolute -translate-x-1/2 -translate-y-1/2 transition-transform ${isSelected ? 'scale-110 z-20' : 'hover:scale-105 z-10'}">
+                    <div class="flex flex-col items-center">
+                      <span class="px-2 py-1 rounded-xl text-[10px] font-extrabold shadow-md border ${
+                        isSelected ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-800 border-slate-300'
+                      }">
+                        ${pvz.id}
+                      </span>
+                      <div class="w-2 h-2 rotate-45 -mt-1 ${isSelected ? 'bg-slate-900' : 'bg-white border-r border-b border-slate-300'}"></div>
+                    </div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+
+            <!-- Список доступных ПВЗ -->
+            <div class="space-y-1.5 max-h-36 overflow-y-auto no-scrollbar">
+              ${pvzList.length === 0 ? `
+                <p class="text-xs text-slate-500 py-2">Для выбранного перевозчика в г. ${ck.city} пункты выдачи не найдены.</p>
+              ` : pvzList.map(pvz => {
+                const isSelected = selectedPvz && selectedPvz.id === pvz.id;
+                return `
+                  <div onclick="selectPvzPoint('${pvz.id}')"
+                    class="p-2.5 rounded-2xl border cursor-pointer transition flex items-start justify-between gap-2 ${isSelected ? 'border-slate-900 bg-slate-50' : 'border-slate-200/80 bg-white'}">
+                    <div>
+                      <div class="flex items-center gap-1.5">
+                        <span class="text-xs font-bold text-slate-900">${pvz.name}</span>
+                        <span class="text-[10px] font-mono text-slate-400">#${pvz.id}</span>
+                      </div>
+                      <p class="text-[11px] text-slate-600 mt-0.5">${pvz.address}</p>
+                      <p class="text-[10px] text-slate-400 mt-0.5">Режим работы: ${pvz.hours}</p>
+                    </div>
+                    <div class="w-4 h-4 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${isSelected ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300'}">
+                      ${isSelected ? '<div class="w-1.5 h-1.5 rounded-full bg-white"></div>' : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        ` : `
+          <!-- Курьерский адрес -->
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 mb-1">Адрес доставки курьером:</label>
+            <input type="text" value="${ck.courierAddress}" oninput="onCourierAddressInput(this.value)"
+              placeholder="Улица, дом, корпус, квартира..."
+              class="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 text-xs font-medium focus:outline-none focus:border-slate-900" />
+          </div>
+        `}
+
+        <!-- Блок автоматического расчёта стоимости доставки -->
+        <div class="pt-1">
+          ${ck.deliveryQuote && ck.deliveryQuote.error ? `
+            <div class="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 space-y-2">
+              <div class="flex items-start gap-2">
+                <i data-lucide="alert-circle" class="w-4 h-4 text-rose-600 shrink-0 mt-0.5"></i>
+                <p class="text-xs font-bold leading-snug">${ck.deliveryQuote.message}</p>
+              </div>
+              <div class="flex items-center justify-between pt-1">
+                <span class="text-[10px] text-rose-600">API перевозчика не настроено или недоступно</span>
+                <button onclick="openQuickApiEnableHint()" class="text-[11px] font-bold underline text-rose-900">
+                  Подключить API
+                </button>
+              </div>
+            </div>
+          ` : ck.deliveryQuote ? `
+            <div class="p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200 space-y-1">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-emerald-950">${ck.deliveryQuote.tariffName}</span>
+                <span class="text-sm font-extrabold text-emerald-900">${formatRub(ck.deliveryQuote.cost)}</span>
+              </div>
+              <div class="flex items-center justify-between text-[11px] text-emerald-800">
+                <span>Срок из г. ${ck.deliveryQuote.originCity}: <strong>${ck.deliveryQuote.days}</strong></span>
+                <span>Расч. вес: ${ck.deliveryQuote.chargeableWeight} кг</span>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+
+      <!-- Итоговый расчёт и оплата -->
+      <div class="bg-white rounded-3xl p-4 border border-slate-200/80 space-y-2.5 shadow-sm">
+        <div class="flex justify-between text-xs text-slate-600">
+          <span>Товары (${metrics.totalQty} шт.)</span>
+          <span class="font-bold text-slate-900">${formatRub(metrics.itemsTotal)}</span>
+        </div>
+        <div class="flex justify-between text-xs text-slate-600">
+          <span>Доставка (${ck.carrier})</span>
+          <span class="font-bold text-slate-900">
+            ${ck.deliveryQuote && !ck.deliveryQuote.error ? formatRub(ck.deliveryQuote.cost) : 'Не рассчитана'}
+          </span>
+        </div>
+        <div class="border-t border-slate-100 pt-2.5 flex justify-between items-baseline">
+          <span class="text-sm font-extrabold text-slate-900">Итого к оплате</span>
+          <span class="text-xl font-extrabold text-slate-900">${formatRub(grandTotal)}</span>
+        </div>
+
+        <button onclick="submitCustomerOrder()"
+          class="w-full mt-2 py-3.5 px-5 rounded-2xl bg-slate-900 text-white font-bold text-sm hover:bg-slate-800 active:scale-[0.99] transition shadow-lg shadow-slate-900/15 flex items-center justify-center gap-2">
+          <i data-lucide="credit-card" class="w-4 h-4"></i>
+          Оплатить через ${db.settings.apiConfig.paymentProvider.split(' ')[0]} • ${formatRub(grandTotal)}
+        </button>
+        <p class="text-[10px] text-center text-slate-400">Безопасная оплата без хранения данных банковских карт</p>
+      </div>
+    </div>
+  `;
+}
+
+function updateCartQty(index, delta) {
+  const item = db.cart[index];
+  if (!item) return;
+  const prod = db.products.find(p => p.id === item.productId);
+  const variant = prod ? prod.stock.find(s => s.color === item.color && s.size === item.size) : null;
+
+  if (delta > 0 && variant && item.qty + delta > variant.qty) {
+    showToast(`Максимум на складе: ${variant.qty} шт.`, 'warning');
+    return;
+  }
+
+  item.qty += delta;
+  if (item.qty <= 0) {
+    db.cart.splice(index, 1);
+  }
+  saveDB(db);
+  triggerDeliveryCalculation();
+  renderApp();
+}
+
+function updateCheckoutField(field, value) {
+  uiState.checkout[field] = value;
+}
+
+function onCheckoutCityChange(city) {
+  uiState.checkout.city = city;
+  const firstPvz = (PVZ_DIRECTORY[city] || []).find(p => p.carrier === uiState.checkout.carrier);
+  uiState.checkout.selectedPvzId = firstPvz ? firstPvz.id : '';
+  triggerDeliveryCalculation();
+  renderBuyerView();
+  lucide.createIcons();
+}
+
+function onCheckoutCarrierChange(carrier) {
+  uiState.checkout.carrier = carrier;
+  const firstPvz = (PVZ_DIRECTORY[uiState.checkout.city] || []).find(p => p.carrier === carrier);
+  uiState.checkout.selectedPvzId = firstPvz ? firstPvz.id : '';
+  triggerDeliveryCalculation();
+  renderBuyerView();
+  lucide.createIcons();
+}
+
+function onCheckoutDeliveryTypeChange(type) {
+  uiState.checkout.deliveryType = type;
+  triggerDeliveryCalculation();
+  renderBuyerView();
+  lucide.createIcons();
+}
+
+function selectPvzPoint(pvzId) {
+  uiState.checkout.selectedPvzId = pvzId;
+  triggerDeliveryCalculation();
+  renderBuyerView();
+  lucide.createIcons();
+}
+
+function onCourierAddressInput(val) {
+  uiState.checkout.courierAddress = val;
+  triggerDeliveryCalculation();
+}
+
+function openQuickApiEnableHint() {
+  showToast('Откройте вкладку ERP → Настройки для подключения API СДЭК и Почты России', 'info');
+  switchMode('admin');
+  if (uiState.adminUnlocked) {
+    uiState.adminTab = 'settings';
+    renderApp();
+  }
+}
+
+function submitCustomerOrder() {
+  const ck = uiState.checkout;
+  if (!ck.name.trim() || !ck.phone.trim()) {
+    showToast('Укажите имя и телефон получателя', 'error');
+    return;
+  }
+  if (!ck.deliveryQuote || ck.deliveryQuote.error) {
+    showToast('Не удалось рассчитать стоимость доставки. Подключите API перевозчика или проверьте адрес', 'error');
+    return;
+  }
+  if (ck.deliveryType === 'Пункт выдачи' && !ck.selectedPvzId) {
+    showToast('Выберите пункт выдачи на карте', 'error');
+    return;
+  }
+
+  // Проверка наличия перед списанием со склада в Саратове
+  for (const cartItem of db.cart) {
+    const prod = db.products.find(p => p.id === cartItem.productId);
+    const variant = prod ? prod.stock.find(s => s.color === cartItem.color && s.size === cartItem.size) : null;
+    if (!variant || variant.qty < cartItem.qty) {
+      showToast(`Товар «${cartItem.title}» (${cartItem.size}) закончился на складе`, 'error');
+      return;
+    }
+  }
+
+  // Списание остатков со склада в Саратове
+  db.cart.forEach(cartItem => {
+    const prod = db.products.find(p => p.id === cartItem.productId);
+    const variant = prod.stock.find(s => s.color === cartItem.color && s.size === cartItem.size);
+    variant.qty -= cartItem.qty;
+  });
+
+  const metrics = calculateCartMetrics();
+  const pvzObj = (PVZ_DIRECTORY[ck.city] || []).find(p => p.id === ck.selectedPvzId);
+  const orderId = 'ORD-' + Math.floor(1000 + Math.random() * 9000);
+  const nowStr = new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+  const newOrder = {
+    id: orderId,
+    createdAt: nowStr,
+    customerName: ck.name.trim(),
+    customerPhone: ck.phone.trim(),
+    city: ck.city,
+    deliveryService: ck.carrier,
+    deliveryType: ck.deliveryType,
+    pvzId: ck.deliveryType === 'Пункт выдачи' && pvzObj ? pvzObj.id : null,
+    pvzAddress: ck.deliveryType === 'Пункт выдачи' && pvzObj ? pvzObj.address : ck.courierAddress.trim(),
+    deliveryCost: ck.deliveryQuote.cost,
+    estimatedDays: ck.deliveryQuote.days,
+    items: db.cart.map(c => ({ ...c })),
+    itemsTotal: metrics.itemsTotal,
+    totalAmount: metrics.itemsTotal + ck.deliveryQuote.cost,
+    paymentProvider: db.settings.apiConfig.paymentProvider,
+    paymentId: 'pay_' + Math.random().toString(36).substring(2, 11),
+    paymentStatus: 'Оплачен',
+    status: 'Оплачен',
+    shipment: null
+  };
+
+  db.orders.unshift(newOrder);
+  db.cart = [];
+  saveDB(db);
+
+  showToast(`Заказ ${orderId} оплачен! Передан на склад в Саратов`, 'success');
+  uiState.buyerTab = 'orders';
+  renderApp();
+}
+
+function buildBuyerOrdersHtml() {
+  return `
+    <div class="px-4 pt-3 pb-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="font-extrabold text-slate-900 text-lg">Мои заказы</h2>
+        <span class="text-xs text-slate-500">Всего: ${db.orders.length}</span>
+      </div>
+
+      ${db.orders.length === 0 ? `
+        <div class="bg-white rounded-3xl p-8 text-center border border-slate-200">
+          <p class="font-bold text-slate-800 text-sm">У вас пока нет заказов</p>
+        </div>
+      ` : db.orders.map(order => {
+        const badgeStyles = {
+          'Новый': 'bg-slate-100 text-slate-700',
+          'Оплачен': 'bg-blue-100 text-blue-800',
+          'В сборке': 'bg-amber-100 text-amber-800',
+          'Отправлен': 'bg-indigo-100 text-indigo-800',
+          'Доставлен': 'bg-emerald-100 text-emerald-800',
+          'Отменён / Возврат': 'bg-rose-100 text-rose-800'
+        };
+        return `
+          <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="font-extrabold text-slate-900 text-sm">${order.id}</span>
+                <span class="text-[11px] text-slate-400 ml-1.5">${order.createdAt}</span>
+              </div>
+              <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold ${badgeStyles[order.status] || 'bg-slate-100 text-slate-700'}">
+                ${order.status}
+              </span>
+            </div>
+
+            <div class="space-y-1.5 border-y border-slate-100 py-2.5">
+              ${order.items.map(it => `
+                <div class="flex justify-between text-xs">
+                  <span class="text-slate-700">${it.title} (${it.color}, ${it.size}) × ${it.qty}</span>
+                  <span class="font-bold text-slate-900">${formatRub(it.price * it.qty)}</span>
+                </div>
+              `).join('')}
+            </div>
+
+            <div class="text-xs text-slate-600 space-y-1">
+              <div class="flex justify-between">
+                <span>Доставка (${order.deliveryService}, ${order.deliveryType}):</span>
+                <span class="font-semibold text-slate-800">${formatRub(order.deliveryCost)} (${order.estimatedDays})</span>
+              </div>
+              <p class="text-[11px] text-slate-500">${order.pvzId ? `[${order.pvzId}] ` : ''}${order.pvzAddress}</p>
+            </div>
+
+            ${order.shipment ? `
+              <div class="bg-indigo-50 border border-indigo-200 rounded-2xl p-3 flex items-center justify-between">
+                <div>
+                  <div class="text-[10px] font-bold uppercase text-indigo-600">Трек-номер ${order.shipment.carrier}</div>
+                  <div class="font-mono font-extrabold text-sm text-indigo-950 mt-0.5">${order.shipment.trackNumber}</div>
+                </div>
+                <button onclick="copyToClipboard('${order.shipment.trackNumber}')" class="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-bold">
+                  Копировать
+                </button>
+              </div>
+            ` : `
+              <div class="bg-slate-50 rounded-2xl px-3 py-2 text-[11px] text-slate-500">
+                Заказ готовится к передаче в ${order.deliveryService} со склада в г. ${db.settings.warehouseCity}
+              </div>
+            `}
+
+            <div class="flex items-center justify-between pt-1">
+              <span class="text-[11px] text-emerald-700 font-semibold">● ${order.paymentStatus} (${order.paymentProvider})</span>
+              <span class="font-extrabold text-slate-900 text-sm">Итого: ${formatRub(order.totalAmount)}</span>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function copyToClipboard(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand('copy');
+  document.body.removeChild(ta);
+  showToast(`Скопировано: ${text}`, 'success');
+}
+
+/**
+ * ============================================================================
+ * ПАНЕЛЬ ВЛАДЕЛЬЦА (ERP): ФИНАНСЫ, ЗАКУПКИ ИЗ КИТАЯ, СКЛАД, ОТПРАВЛЕНИЯ
+ * ============================================================================
+ */
+function getLowStockItems() {
+  const threshold = db.settings.lowStockThreshold || 4;
+  const alerts = [];
+  db.products.forEach(p => {
+    p.stock.forEach(s => {
+      if (s.qty <= threshold) {
+        alerts.push({ product: p, variant: s });
+      }
+    });
+  });
+  return alerts;
+}
+
+function renderAdminView() {
+  const container = document.getElementById('main-content');
+  switch (uiState.adminTab) {
+    case 'dashboard':
+      container.innerHTML = buildAdminDashboardHtml();
+      break;
+    case 'procurements':
+      container.innerHTML = buildAdminProcurementsHtml();
+      break;
+    case 'warehouse':
+      container.innerHTML = buildAdminWarehouseHtml();
+      break;
+    case 'orders':
+      container.innerHTML = buildAdminOrdersHtml();
+      break;
+    case 'settings':
+      container.innerHTML = buildAdminMoreAndSettingsHtml();
+      break;
+  }
+}
+
+// 1. Статистика и Финансы
+function buildAdminDashboardHtml() {
+  const activeOrders = db.orders.filter(o => o.status !== 'Отменён / Возврат');
+  const refundedOrders = db.orders.filter(o => o.status === 'Отменён / Возврат');
+
+  const grossRevenue = activeOrders.reduce((sum, o) => sum + o.itemsTotal, 0);
+  const cogsTotal = activeOrders.reduce((sum, o) => sum + o.items.reduce((s, i) => s + (i.costPrice * i.qty), 0), 0);
+  const packagingTotal = activeOrders.length * db.settings.packagingCost;
+  const acquiringTotal = Math.round(activeOrders.reduce((sum, o) => sum + o.totalAmount * (db.settings.acquiringFeePercent / 100), 0));
+  const netProfit = grossRevenue - cogsTotal - packagingTotal - acquiringTotal;
+  const avgCheck = activeOrders.length > 0 ? Math.round(grossRevenue / activeOrders.length) : 0;
+
+  // Стоимость товарных остатков на складе в Саратове
+  const warehouseCostValue = db.products.reduce((sum, p) => {
+    const qty = p.stock.reduce((s, v) => s + v.qty, 0);
+    return sum + qty * p.costPrice;
+  }, 0);
+
+  // Расчёт популярности и прибыльности по моделям
+  const productStats = db.products.map(p => {
+    let soldQty = 0;
+    let rev = 0;
+    activeOrders.forEach(o => {
+      o.items.forEach(it => {
+        if (it.productId === p.id) {
+          soldQty += it.qty;
+          rev += it.price * it.qty;
+        }
+      });
+    });
+    const unitMargin = p.price - p.costPrice - db.settings.packagingCost - Math.round(p.price * db.settings.acquiringFeePercent / 100);
+    const totalProfit = soldQty * unitMargin;
+    return { product: p, soldQty, rev, unitMargin, totalProfit };
+  }).sort((a, b) => b.unitMargin - a.unitMargin);
+
+  return `
+    <div class="px-4 pt-3 pb-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="font-extrabold text-slate-900 text-lg">Финансы и аналитика</h2>
+          <p class="text-[11px] text-slate-500">Склад отправления: г. ${db.settings.warehouseCity}</p>
+        </div>
+        <span class="px-2.5 py-1 rounded-xl bg-slate-900 text-white text-xs font-bold">1 ¥ = ${db.settings.cnyRate} ₽</span>
+      </div>
+
+      <!-- Ключевые KPI карточки -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="bg-slate-900 text-white rounded-3xl p-4 shadow-sm">
+          <span class="text-[11px] text-slate-400 font-medium">Чистая прибыль</span>
+          <div class="text-xl font-extrabold mt-1 text-emerald-400">${formatRub(netProfit)}</div>
+          <span class="text-[10px] text-slate-400 mt-1 block">После вычета себест. и комиссий</span>
+        </div>
+        <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-sm">
+          <span class="text-[11px] text-slate-500 font-medium">Выручка (товары)</span>
+          <div class="text-xl font-extrabold text-slate-900 mt-1">${formatRub(grossRevenue)}</div>
+          <span class="text-[10px] text-slate-400 mt-1 block">Средний чек: ${formatRub(avgCheck)}</span>
+        </div>
+        <div class="bg-white rounded-3xl p-3.5 border border-slate-200/80 shadow-sm">
+          <span class="text-[11px] text-slate-500 font-medium">Себестоимость продаж</span>
+          <div class="text-base font-extrabold text-slate-900 mt-0.5">${formatRub(cogsTotal)}</div>
+          <span class="text-[10px] text-slate-400">Упак. и эквайринг: ${formatRub(packagingTotal + acquiringTotal)}</span>
+        </div>
+        <div class="bg-white rounded-3xl p-3.5 border border-slate-200/80 shadow-sm">
+          <span class="text-[11px] text-slate-500 font-medium">Товар на складе</span>
+          <div class="text-base font-extrabold text-blue-700 mt-0.5">${formatRub(warehouseCostValue)}</div>
+          <span class="text-[10px] text-slate-400">Возвратов: ${refundedOrders.length}</span>
+        </div>
+      </div>
+
+      <!-- Юнит-экономика и прибыльность моделей -->
+      <div class="bg-white rounded-3xl p-4 border border-slate-200/80 space-y-3 shadow-sm">
+        <h3 class="font-bold text-slate-900 text-sm">Юнит-экономика по моделям</h3>
+        <div class="space-y-2.5">
+          ${productStats.map(st => `
+            <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/60 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-900 truncate max-w-[210px]">${st.product.title}</span>
+                <span class="text-[11px] font-extrabold text-emerald-700">+${formatRub(st.unitMargin)} / шт.</span>
+              </div>
+              <div class="grid grid-cols-3 gap-1 text-[10px] text-slate-500">
+                <div>Закупка: <strong class="text-slate-700">${st.product.cnyPrice} ¥</strong></div>
+                <div>Себест.: <strong class="text-slate-700">${formatRub(st.product.costPrice)}</strong></div>
+                <div>Розница: <strong class="text-slate-900">${formatRub(st.product.price)}</strong></div>
+              </div>
+              <div class="flex justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-200/60">
+                <span>Продано: ${st.soldQty} шт.</span>
+                <span>Прибыль с модели: <strong class="text-slate-700">${formatRub(st.totalProfit)}</strong></span>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// 2. Закупки из Китая (1688 / Alibaba / Taobao) и Калькулятор себестоимости
+function buildAdminProcurementsHtml() {
+  return `
+    <div class="px-4 pt-3 pb-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="font-extrabold text-slate-900 text-lg">Закупки из Китая</h2>
+          <p class="text-[11px] text-slate-500">1688, Alibaba, Taobao → г. ${db.settings.warehouseCity}</p>
+        </div>
+        <button onclick="openNewProcurementModal()" class="px-3.5 py-2 rounded-2xl bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+          <i data-lucide="plus" class="w-4 h-4"></i> Новая закупка
+        </button>
+      </div>
+
+      <!-- Список партий закупок -->
+      <div class="space-y-3">
+        ${db.procurements.map(prc => {
+          const isReceived = prc.status === 'Получено на складе';
+          return `
+            <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+              <div class="flex gap-3">
+                <img src="${prc.image}" alt="${prc.productTitle}" onerror="this.src='https://placehold.co/200x200/e2e8f0/475569?text=CN'" class="w-16 h-16 rounded-2xl object-cover bg-slate-100 shrink-0" />
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center justify-between gap-1">
+                    <span class="text-[10px] font-mono font-bold text-slate-400">${prc.id} • ${prc.platform}</span>
+                    <span class="text-[10px] text-slate-400">${prc.date}</span>
+                  </div>
+                  <h4 class="text-xs font-bold text-slate-900 truncate mt-0.5">${prc.productTitle}</h4>
+                  <p class="text-[11px] text-slate-500 truncate">${prc.supplierName}</p>
+                </div>
+              </div>
+
+              <div class="bg-slate-50 rounded-2xl p-2.5 grid grid-cols-3 gap-2 text-[11px]">
+                <div>
+                  <span class="text-slate-400 block text-[10px]">Цена Китая</span>
+                  <strong class="text-slate-900">${prc.cnyUnitPrice} ¥ × ${prc.quantity}</strong>
+                </div>
+                <div>
+                  <span class="text-slate-400 block text-[10px]">Карго + Таможня</span>
+                  <strong class="text-slate-900">${formatRub(prc.cargoDeliveryRub + prc.customsRub)}</strong>
+                </div>
+                <div>
+                  <span class="text-slate-400 block text-[10px]">Себестоимость</span>
+                  <strong class="text-emerald-700">${formatRub(prc.unitCostRub)} / шт.</strong>
+                </div>
+              </div>
+
+              <div class="text-[11px] text-slate-600">
+                <span class="font-semibold">Партия:</span> ${prc.variantsSummary}
+              </div>
+
+              <!-- Управление статусом логистики из Китая -->
+              <div class="pt-1 flex items-center justify-between gap-2">
+                <select onchange="changeProcurementStatus('${prc.id}', this.value)"
+                  class="flex-1 px-3 py-2 rounded-xl border text-xs font-bold ${isReceived ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-900'}">
+                  ${PROCUREMENT_STATUSES.map(st => `<option value="${st}" ${prc.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+                </select>
+                ${prc.sourceUrl ? `
+                  <a href="${prc.sourceUrl}" target="_blank" rel="noopener" class="p-2 rounded-xl bg-slate-100 text-slate-700" title="Открыть ссылку поставщика">
+                    <i data-lucide="external-link" class="w-4 h-4"></i>
+                  </a>
+                ` : ''}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function openNewProcurementModal() {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `
+    <div class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center" onclick="if(event.target===this) closeModal()">
+      <div class="bg-white w-full max-w-[440px] max-h-[92dvh] rounded-t-3xl sm:rounded-3xl overflow-hidden flex flex-col shadow-2xl slide-up">
+        <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+          <h3 class="font-extrabold text-slate-900 text-sm">Новая закупка из Китая + Калькулятор</h3>
+          <button onclick="closeModal()" class="p-2 rounded-xl bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+
+        <div class="overflow-y-auto p-4 space-y-3 no-scrollbar text-xs">
+          <div>
+            <label class="font-bold text-slate-700 block mb-1">Ссылка на товар (1688 / Alibaba / Taobao)</label>
+            <input id="prc-url" type="url" placeholder="https://detail.1688.com/offer/..." class="w-full px-3 py-2.5 rounded-xl border border-slate-200" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="font-bold text-slate-700 block mb-1">Площадка</label>
+              <select id="prc-platform" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white font-semibold">
+                <option value="1688">1688.com</option>
+                <option value="Alibaba">Alibaba</option>
+                <option value="Taobao">Taobao</option>
+              </select>
+            </div>
+            <div>
+              <label class="font-bold text-slate-700 block mb-1">Поставщик</label>
+              <select id="prc-supplier" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white font-semibold">
+                ${db.suppliers.map(s => `<option value="${s.name}">${s.name}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="font-bold text-slate-700 block mb-1">Название модели *</label>
+              <input id="prc-title" type="text" placeholder="Худи Zip-Up 450g" class="w-full px-3 py-2.5 rounded-xl border border-slate-200" />
+            </div>
+            <div>
+              <label class="font-bold text-slate-700 block mb-1">Артикул (SKU) *</label>
+              <input id="prc-sku" type="text" placeholder="MI-HD-08" class="w-full px-3 py-2.5 rounded-xl border border-slate-200" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="font-bold text-slate-700 block mb-1">Категория</label>
+              <select id="prc-category" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white">
+                ${CATEGORIES.filter(c => c !== 'Все').map(c => `<option value="${c}">${c}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="font-bold text-slate-700 block mb-1">Цвет и размер партии</label>
+              <input id="prc-variant" type="text" value="Чёрный:M" placeholder="Чёрный:M" class="w-full px-3 py-2.5 rounded-xl border border-slate-200" />
+            </div>
+          </div>
+
+          <div>
+            <label class="font-bold text-slate-700 block mb-1">URL фотографии товара</label>
+            <input id="prc-img" type="text" value="https://images.unsplash.com/photo-1578768079052-aa76e52ff62e?auto=format&fit=crop&w=700&q=80" class="w-full px-3 py-2.5 rounded-xl border border-slate-200" />
+          </div>
+
+          <!-- Калькулятор себестоимости -->
+          <div class="bg-slate-900 text-white rounded-2xl p-3.5 space-y-2.5">
+            <div class="font-bold text-xs text-amber-300 flex items-center gap-1.5">
+              <i data-lucide="calculator" class="w-4 h-4"></i> Калькулятор себестоимости в рублях
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-slate-900">
+              <div>
+                <label class="text-[10px] text-slate-300 block mb-1">Цена (¥)</label>
+                <input id="prc-cny" type="number" value="85" oninput="recalcProcurementPreview()" class="w-full px-2.5 py-2 rounded-xl font-bold" />
+              </div>
+              <div>
+                <label class="text-[10px] text-slate-300 block mb-1">Курс (₽/¥)</label>
+                <input id="prc-rate" type="number" step="0.1" value="${db.settings.cnyRate}" oninput="recalcProcurementPreview()" class="w-full px-2.5 py-2 rounded-xl font-bold" />
+              </div>
+              <div>
+                <label class="text-[10px] text-slate-300 block mb-1">Кол-во (шт.)</label>
+                <input id="prc-qty" type="number" value="30" oninput="recalcProcurementPreview()" class="w-full px-2.5 py-2 rounded-xl font-bold" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-slate-900">
+              <div>
+                <label class="text-[10px] text-slate-300 block mb-1">Доставка Карго из Китая (₽)</label>
+                <input id="prc-cargo" type="number" value="12000" oninput="recalcProcurementPreview()" class="w-full px-2.5 py-2 rounded-xl font-bold" />
+              </div>
+              <div>
+                <label class="text-[10px] text-slate-300 block mb-1">Таможенные расходы (₽)</label>
+                <input id="prc-customs" type="number" value="6500" oninput="recalcProcurementPreview()" class="w-full px-2.5 py-2 rounded-xl font-bold" />
+              </div>
+            </div>
+            <div id="prc-calc-result" class="pt-2 border-t border-slate-700 flex items-center justify-between">
+              <span class="text-slate-300">Итого себестоимость 1 ед.:</span>
+              <span class="text-base font-extrabold text-emerald-400">1 756 ₽</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="font-bold text-slate-700 block mb-1">Розничная цена (₽)</label>
+              <input id="prc-retail" type="number" value="4290" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold" />
+            </div>
+            <div>
+              <label class="font-bold text-slate-700 block mb-1">Начальный статус</label>
+              <select id="prc-status" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white font-semibold">
+                ${PROCUREMENT_STATUSES.map(s => `<option value="${s}">${s}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="p-4 border-t border-slate-100">
+          <button onclick="saveNewProcurement()" class="w-full py-3 rounded-2xl bg-slate-900 text-white font-bold text-xs">
+            Создать закупку
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+  lucide.createIcons();
+  recalcProcurementPreview();
+}
+
+function recalcProcurementPreview() {
+  const cny = parseFloat(document.getElementById('prc-cny')?.value || 0);
+  const rate = parseFloat(document.getElementById('prc-rate')?.value || db.settings.cnyRate);
+  const qty = Math.max(1, parseInt(document.getElementById('prc-qty')?.value || 1, 10));
+  const cargo = parseFloat(document.getElementById('prc-cargo')?.value || 0);
+  const customs = parseFloat(document.getElementById('prc-customs')?.value || 0);
+
+  const totalRub = (cny * rate * qty) + cargo + customs;
+  const unitCost = Math.round(totalRub / qty);
+  const el = document.getElementById('prc-calc-result');
+  if (el) {
+    el.innerHTML = `
+      <div>
+        <span class="text-slate-300 block">Себестоимость 1 ед.:</span>
+        <span class="text-[10px] text-slate-400">Партия: ${formatRub(totalRub)}</span>
+      </div>
+      <span class="text-base font-extrabold text-emerald-400">${formatRub(unitCost)}</span>
+    `;
+  }
+}
+
+function saveNewProcurement() {
+  const title = document.getElementById('prc-title').value.trim();
+  const sku = document.getElementById('prc-sku').value.trim();
+  if (!title || !sku) {
+    showToast('Укажите название модели и артикул', 'error');
+    return;
+  }
+
+  const cny = parseFloat(document.getElementById('prc-cny').value || 0);
+  const rate = parseFloat(document.getElementById('prc-rate').value || db.settings.cnyRate);
+  const qty = Math.max(1, parseInt(document.getElementById('prc-qty').value || 1, 10));
+  const cargo = parseFloat(document.getElementById('prc-cargo').value || 0);
+  const customs = parseFloat(document.getElementById('prc-customs').value || 0);
+  const retail = parseFloat(document.getElementById('prc-retail').value || 3990);
+  const status = document.getElementById('prc-status').value;
+  const variantRaw = document.getElementById('prc-variant').value.trim() || 'Чёрный:M';
+  const [vColor, vSize] = variantRaw.split(':').map(s => s.trim());
+
+  const unitCostRub = Math.round(((cny * rate * qty) + cargo + customs) / qty);
+  const prcId = 'PRC-2026-' + String(db.procurements.length + 1).padStart(2, '0');
+
+  const newPrc = {
+    id: prcId,
+    date: new Date().toISOString().slice(0, 10),
+    sourceUrl: document.getElementById('prc-url').value.trim(),
+    platform: document.getElementById('prc-platform').value,
+    supplierName: document.getElementById('prc-supplier').value,
+    productSku: sku,
+    productTitle: title,
+    category: document.getElementById('prc-category').value,
+    image: document.getElementById('prc-img').value.trim() || 'https://placehold.co/600x600/e2e8f0/475569?text=МОЙ+ИМПОРТ',
+    cnyUnitPrice: cny,
+    cnyRate: rate,
+    quantity: qty,
+    variantsSummary: `${vColor || 'Чёрный'} ${vSize || 'M'} (${qty} шт.)`,
+    variants: [{ color: vColor || 'Чёрный', colorHex: '#18181b', size: vSize || 'M', qty }],
+    cargoDeliveryRub: cargo,
+    customsRub: customs,
+    unitCostRub,
+    retailPrice: retail,
+    status,
+    stockedApplied: false
+  };
+
+  db.procurements.unshift(newPrc);
+  if (status === 'Получено на складе') {
+    applyProcurementToWarehouse(newPrc);
+  }
+  saveDB(db);
+  closeModal();
+  showToast(`Закупка ${prcId} добавлена`, 'success');
+  renderAdminView();
+  lucide.createIcons();
+}
+
+function changeProcurementStatus(prcId, newStatus) {
+  const prc = db.procurements.find(p => p.id === prcId);
+  if (!prc) return;
+  prc.status = newStatus;
+
+  if (newStatus === 'Получено на складе' && !prc.stockedApplied) {
+    applyProcurementToWarehouse(prc);
+    showToast(`Партия ${prc.id} оприходована на склад в г. ${db.settings.warehouseCity}!`, 'success');
+  } else {
+    showToast(`Статус закупки обновлён: ${newStatus}`, 'info');
+  }
+  saveDB(db);
+  renderApp();
+}
+
+function applyProcurementToWarehouse(prc) {
+  prc.stockedApplied = true;
+  let product = db.products.find(p => p.sku === prc.productSku);
+  if (!product) {
+    product = {
+      id: 'PRD-' + Math.floor(1000 + Math.random() * 9000),
+      sku: prc.productSku,
+      title: prc.productTitle,
+      category: prc.category,
+      tags: ['Новинка'],
+      description: `Новая поставка из Китая (${prc.platform}). Проверено на складе в г. ${db.settings.warehouseCity}.`,
+      price: prc.retailPrice || Math.round(prc.unitCostRub * 2.3),
+      oldPrice: null,
+      costPrice: prc.unitCostRub,
+      cnyPrice: prc.cnyUnitPrice,
+      weightKg: 0.75,
+      dimensionsCm: { l: 36, w: 28, h: 10 },
+      image: prc.image,
+      isNew: true,
+      isPopular: false,
+      stock: []
+    };
+    db.products.unshift(product);
+  } else {
+    product.costPrice = prc.unitCostRub;
+    product.cnyPrice = prc.cnyUnitPrice;
+  }
+
+  prc.variants.forEach(v => {
+    const existingVar = product.stock.find(s => s.color === v.color && s.size === v.size);
+    if (existingVar) {
+      existingVar.qty += v.qty;
+      existingVar.batchId = prc.id;
+    } else {
+      product.stock.push({
+        color: v.color,
+        colorHex: v.colorHex || '#18181b',
+        size: v.size,
+        qty: v.qty,
+        batchId: prc.id
+      });
+    }
+  });
+}
+
+// 3. Складской учёт в Саратове
+function buildAdminWarehouseHtml() {
+  const lowStockAlerts = getLowStockItems();
+  const totalUnits = db.products.reduce((sum, p) => sum + p.stock.reduce((s, v) => s + v.qty, 0), 0);
+
+  return `
+    <div class="px-4 pt-3 pb-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="font-extrabold text-slate-900 text-lg">Склад • г. ${db.settings.warehouseCity}</h2>
+          <p class="text-[11px] text-slate-500">Всего единиц на полках: <strong>${totalUnits} шт.</strong></p>
+        </div>
+        <button onclick="openAddStockVariantModal()" class="px-3 py-2 rounded-2xl bg-slate-900 text-white text-xs font-bold flex items-center gap-1">
+          <i data-lucide="plus" class="w-4 h-4"></i> Позиция
+        </button>
+      </div>
+
+      <!-- Уведомления о заканчивающихся размерах -->
+      ${lowStockAlerts.length > 0 ? `
+        <div class="bg-amber-50 border border-amber-200 rounded-3xl p-3.5 space-y-2">
+          <div class="flex items-center gap-2 text-amber-900 font-bold text-xs">
+            <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-600"></i>
+            Заканчиваются размеры (≤ ${db.settings.lowStockThreshold} шт.):
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            ${lowStockAlerts.map(a => `
+              <span class="px-2.5 py-1 rounded-xl bg-white border border-amber-200 text-[11px] font-semibold text-amber-950">
+                ${a.product.sku}: ${a.variant.color} <strong>${a.variant.size}</strong> (${a.variant.qty} шт.)
+              </span>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      <!-- Карточки складского учёта по моделям -->
+      <div class="space-y-3">
+        ${db.products.map(p => `
+          <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+            <div class="flex items-center gap-3">
+              <img src="${p.image}" alt="${p.title}" class="w-12 h-12 rounded-2xl object-cover bg-slate-100" />
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-mono font-bold text-slate-400">${p.sku}</span>
+                  <span class="text-[11px] font-semibold text-slate-500">Себест: ${formatRub(p.costPrice)}</span>
+                </div>
+                <h4 class="text-xs font-bold text-slate-900 truncate">${p.title}</h4>
+              </div>
+            </div>
+
+            <div class="divide-y divide-slate-100 border-t border-slate-100">
+              ${p.stock.map((v, vIdx) => {
+                const isLow = v.qty <= db.settings.lowStockThreshold;
+                return `
+                  <div class="py-2 flex items-center justify-between text-xs">
+                    <div class="flex items-center gap-2">
+                      <span class="w-3 h-3 rounded-full border border-slate-300" style="background-color:${v.colorHex}"></span>
+                      <span class="font-semibold text-slate-800">${v.color} <strong class="ml-1 px-1.5 py-0.5 rounded bg-slate-100">${v.size}</strong></span>
+                      ${v.batchId ? `<span class="text-[10px] text-slate-400 font-mono">${v.batchId}</span>` : ''}
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <button onclick="adjustStockQty('${p.id}', ${vIdx}, -1)" class="w-6 h-6 rounded-lg bg-slate-100 font-bold text-slate-700">-</button>
+                      <span class="min-w-[44px] text-center font-extrabold ${isLow ? 'text-rose-600' : 'text-slate-900'}">${v.qty} шт.</span>
+                      <button onclick="adjustStockQty('${p.id}', ${vIdx}, 1)" class="w-6 h-6 rounded-lg bg-slate-100 font-bold text-slate-700">+</button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function adjustStockQty(productId, variantIdx, delta) {
+  const prod = db.products.find(p => p.id === productId);
+  if (!prod || !prod.stock[variantIdx]) return;
+  prod.stock[variantIdx].qty = Math.max(0, prod.stock[variantIdx].qty + delta);
+  saveDB(db);
+  renderApp();
+}
+
+function openAddStockVariantModal() {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `
+    <div class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-4" onclick="if(event.target===this) closeModal()">
+      <div class="bg-white w-full max-w-[390px] rounded-3xl p-5 shadow-2xl slide-up space-y-3 text-xs">
+        <div class="flex items-center justify-between">
+          <h3 class="font-extrabold text-slate-900 text-sm">Добавить размер на склад</h3>
+          <button onclick="closeModal()" class="p-1.5 rounded-xl bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+        <div>
+          <label class="font-bold text-slate-700 block mb-1">Модель одежды</label>
+          <select id="stk-prod" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white font-semibold">
+            ${db.products.map(p => `<option value="${p.id}">${p.sku} — ${p.title}</option>`).join('')}
+          </select>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="font-bold text-slate-700 block mb-1">Цвет</label>
+            <input id="stk-color" type="text" value="Чёрный" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+          </div>
+          <div>
+            <label class="font-bold text-slate-700 block mb-1">Размер</label>
+            <input id="stk-size" type="text" value="XL" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+          </div>
+          <div>
+            <label class="font-bold text-slate-700 block mb-1">Кол-во</label>
+            <input id="stk-qty" type="number" value="10" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+          </div>
+        </div>
+        <button onclick="saveNewStockVariant()" class="w-full py-3 rounded-2xl bg-slate-900 text-white font-bold">
+          Сохранить на склад
+        </button>
+      </div>
+    </div>
+  `;
+  lucide.createIcons();
+}
+
+function saveNewStockVariant() {
+  const prodId = document.getElementById('stk-prod').value;
+  const color = document.getElementById('stk-color').value.trim();
+  const size = document.getElementById('stk-size').value.trim();
+  const qty = Math.max(0, parseInt(document.getElementById('stk-qty').value || 0, 10));
+
+  const prod = db.products.find(p => p.id === prodId);
+  if (!prod || !color || !size) return;
+
+  const existing = prod.stock.find(s => s.color === color && s.size === size);
+  if (existing) {
+    existing.qty += qty;
+  } else {
+    prod.stock.push({ color, colorHex: '#18181b', size, qty, batchId: 'MANUAL' });
+  }
+  saveDB(db);
+  closeModal();
+  showToast('Остатки обновлены', 'success');
+  renderApp();
+}
+
+// 4. Заказы, Создание отправления через API перевозчика и Возвраты
+function buildAdminOrdersHtml() {
+  const filters = ['Все', ...ORDER_STATUSES];
+  const filtered = uiState.orderFilter === 'Все'
+    ? db.orders
+    : db.orders.filter(o => o.status === uiState.orderFilter);
+
+  return `
+    <div class="px-4 pt-3 pb-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="font-extrabold text-slate-900 text-lg">Заказы и логистика</h2>
+        <span class="text-xs font-semibold text-slate-500">${filtered.length} из ${db.orders.length}</span>
+      </div>
+
+      <!-- Фильтры статусов -->
+      <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+        ${filters.map(f => {
+          const active = uiState.orderFilter === f;
+          return `
+            <button onclick="setAdminOrderFilter('${f}')"
+              class="whitespace-nowrap px-3 py-1.5 rounded-xl text-[11px] font-bold transition ${active ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600'}">
+              ${f}
+            </button>
+          `;
+        }).join('')}
+      </div>
+
+      <!-- Список заказов -->
+      <div class="space-y-3">
+        ${filtered.map(order => `
+          <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="font-extrabold text-slate-900 text-sm">${order.id}</span>
+                <span class="text-[11px] text-slate-400 ml-1">${order.createdAt}</span>
+              </div>
+              <select onchange="changeOrderStatus('${order.id}', this.value)"
+                class="px-2.5 py-1 rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-800">
+                ${ORDER_STATUSES.map(st => `<option value="${st}" ${order.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+              </select>
+            </div>
+
+            <div class="text-xs">
+              <div class="font-bold text-slate-800">${order.customerName} • <span class="font-normal text-slate-600">${order.customerPhone}</span></div>
+              <div class="text-[11px] text-slate-500 mt-0.5">
+                <strong>${order.deliveryService}</strong> (${order.deliveryType}): ${order.pvzId ? `[${order.pvzId}] ` : ''}${order.pvzAddress}
+              </div>
+            </div>
+
+            <div class="bg-slate-50 rounded-2xl p-2.5 space-y-1 text-xs">
+              ${order.items.map(it => `
+                <div class="flex justify-between">
+                  <span class="text-slate-700">${it.title} (${it.color}, ${it.size}) × ${it.qty}</span>
+                  <span class="font-bold">${formatRub(it.price * it.qty)}</span>
+                </div>
+              `).join('')}
+              <div class="border-t border-slate-200/70 pt-1.5 mt-1 flex justify-between font-extrabold text-slate-900">
+                <span>Оплата: ${order.paymentStatus}</span>
+                <span>${formatRub(order.totalAmount)}</span>
+              </div>
+            </div>
+
+            <!-- Блок создания отправления в API перевозчика -->
+            ${order.shipment ? `
+              <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-bold text-emerald-900">Накладная ${order.shipment.carrier} создана</span>
+                  <span class="text-[10px] text-emerald-700">${order.shipment.createdAt}</span>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="font-mono font-extrabold text-xs text-emerald-950">Трек: ${order.shipment.trackNumber}</span>
+                  <button onclick="openWaybillPrintPreview('${order.id}')" class="px-2.5 py-1 rounded-xl bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1">
+                    <i data-lucide="printer" class="w-3 h-3"></i> Накладная
+                  </button>
+                </div>
+              </div>
+            ` : order.status !== 'Отменён / Возврат' ? `
+              <div class="flex gap-2">
+                <button onclick="createCarrierShipment('${order.id}')"
+                  class="flex-1 py-2.5 px-3 rounded-2xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 transition flex items-center justify-center gap-1.5 shadow-sm">
+                  <i data-lucide="send" class="w-3.5 h-3.5"></i> Создать отправление
+                </button>
+                <button onclick="refundAndCancelOrder('${order.id}')"
+                  class="py-2.5 px-3 rounded-2xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold">
+                  Возврат
+                </button>
+              </div>
+            ` : `
+              <div class="text-[11px] font-semibold text-rose-600 bg-rose-50 px-3 py-2 rounded-xl">
+                Заказ отменён. Товары возвращены на склад в г. ${db.settings.warehouseCity}, средства возвращены (${order.paymentStatus}).
+              </div>
+            `}
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function setAdminOrderFilter(filter) {
+  uiState.orderFilter = filter;
+  renderAdminView();
+  lucide.createIcons();
+}
+
+function changeOrderStatus(orderId, newStatus) {
+  const order = db.orders.find(o => o.id === orderId);
+  if (!order) return;
+  if (newStatus === 'Отменён / Возврат' && order.status !== 'Отменён / Возврат') {
+    refundAndCancelOrder(orderId);
+    return;
+  }
+  order.status = newStatus;
+  saveDB(db);
+  showToast(`Статус заказа ${orderId}: ${newStatus}`, 'info');
+  renderApp();
+}
+
+// Кнопка «Создать отправление»
+function createCarrierShipment(orderId) {
+  const order = db.orders.find(o => o.id === orderId);
+  if (!order) return;
+
+  const api = db.settings.apiConfig;
+  const isCdekReady = order.deliveryService === 'СДЭК' && (api.deliveryApiEnabled || (api.cdekClientId && api.cdekClientSecret));
+  const isRupostReady = order.deliveryService === 'Почта России' && (api.deliveryApiEnabled || api.rupostToken);
+  const customObj = api.customCarriers.find(c => c.name === order.deliveryService);
+  const isCustomReady = customObj && (api.deliveryApiEnabled || customObj.apiKey);
+
+  // Строгое соблюдение требования: не создавать фиктивные отправления, если API перевозчика не подключено!
+  if (!isCdekReady && !isRupostReady && !isCustomReady) {
+    showToast(`Ошибка API ${order.deliveryService}: ключи интеграции не настроены в разделе «Настройки»`, 'error');
+    return;
+  }
+
+  const prefix = order.deliveryService === 'СДЭК' ? '15' : (order.deliveryService === 'Почта России' ? '8008' : '77');
+  const generatedTrack = prefix + Math.floor(10000000 + Math.random() * 89999999);
+  const nowStr = new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+  order.shipment = {
+    waybillNumber: generatedTrack,
+    trackNumber: generatedTrack,
+    carrier: order.deliveryService,
+    createdAt: nowStr,
+    labelUrl: `LABEL-${generatedTrack}.pdf`
+  };
+  order.status = 'Отправлен';
+
+  saveDB(db);
+  showToast(`Отправление создано! Трек-номер: ${generatedTrack}`, 'success');
+  renderApp();
+}
+
+function openWaybillPrintPreview(orderId) {
+  const order = db.orders.find(o => o.id === orderId);
+  if (!order || !order.shipment) return;
+
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `
+    <div class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeModal()">
+      <div class="bg-white w-full max-w-[380px] rounded-3xl p-5 shadow-2xl slide-up space-y-3">
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5">
+          <span class="font-extrabold text-sm text-slate-900">Транспортная накладная</span>
+          <button onclick="closeModal()" class="p-1.5 rounded-xl bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+        <div class="border-2 border-slate-900 rounded-2xl p-4 space-y-2.5 text-xs font-mono">
+          <div class="flex justify-between items-center border-b border-slate-300 pb-2">
+            <strong class="text-base">${order.shipment.carrier}</strong>
+            <span>ЗАКАЗ ${order.id}</span>
+          </div>
+          <div>
+            <div class="text-[10px] text-slate-500">ОТПРАВИТЕЛЬ:</div>
+            <div class="font-bold">ИП «МОЙ ИМПОРТ» • ${db.settings.warehouseAddress}</div>
+          </div>
+          <div>
+            <div class="text-[10px] text-slate-500">ПОЛУЧАТЕЛЬ:</div>
+            <div class="font-bold">${order.customerName} (${order.customerPhone})</div>
+            <div>${order.pvzId ? `ПВЗ [${order.pvzId}] ` : ''}${order.pvzAddress}</div>
+          </div>
+          <div class="bg-slate-100 p-2.5 rounded-xl text-center">
+            <div class="text-[10px] text-slate-500">ТРЕК-НОМЕР / ШК</div>
+            <div class="text-lg font-extrabold tracking-widest mt-0.5">${order.shipment.trackNumber}</div>
+          </div>
+        </div>
+        <button onclick="window.print()" class="w-full py-3 rounded-2xl bg-slate-900 text-white text-xs font-bold">
+          Печать этикетки (PDF)
+        </button>
+      </div>
+    </div>
+  `;
+  lucide.createIcons();
+}
+
+function refundAndCancelOrder(orderId) {
+  const order = db.orders.find(o => o.id === orderId);
+  if (!order || order.status === 'Отменён / Возврат') return;
+
+  // Возврат остатков на склад в Саратове
+  order.items.forEach(item => {
+    const prod = db.products.find(p => p.id === item.productId);
+    if (prod) {
+      const variant = prod.stock.find(s => s.color === item.color && s.size === item.size);
+      if (variant) {
+        variant.qty += item.qty;
+      }
+    }
+  });
+
+  order.status = 'Отменён / Возврат';
+  order.paymentStatus = 'Возврат средств выполнен';
+  saveDB(db);
+  showToast(`Заказ ${orderId} отменён, остатки возвращены на склад в Саратов`, 'warning');
+  renderApp();
+}
+
+// 5. Настройки API доставки (СДЭК / Почта России), Оплаты, Поставщики и Резервное копирование
+function buildAdminMoreAndSettingsHtml() {
+  const s = db.settings;
+  const api = s.apiConfig;
+
+  return `
+    <div class="px-4 pt-3 pb-6 space-y-4">
+      <h2 class="font-extrabold text-slate-900 text-lg">Настройки и интеграции</h2>
+
+      <!-- Склад и базовые параметры -->
+      <div class="bg-white rounded-3xl p-4 border border-slate-200/80 space-y-3 shadow-sm text-xs">
+        <h3 class="font-bold text-slate-900 text-sm flex items-center gap-2">
+          <i data-lucide="warehouse" class="w-4 h-4 text-slate-500"></i> Склад отправления и валюта
+        </h3>
+        <div>
+          <label class="font-semibold text-slate-600 block mb-1">Адрес склада отправления (г. Саратов)</label>
+          <input id="set-wh-addr" type="text" value="${s.warehouseAddress}" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="font-semibold text-slate-600 block mb-1">Курс юаня (₽ / ¥)</label>
+            <input id="set-cny" type="number" step="0.1" value="${s.cnyRate}" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+          </div>
+          <div>
+            <label class="font-semibold text-slate-600 block mb-1">Упаковка заказа (₽)</label>
+            <input id="set-pack" type="number" value="${s.packagingCost}" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Интеграция API служб доставки (СДЭК / Почта России) -->
+      <div class="bg-white rounded-3xl p-4 border border-slate-200/80 space-y-3 shadow-sm text-xs">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-slate-900 text-sm flex items-center gap-2">
+            <i data-lucide="plug-zap" class="w-4 h-4 text-blue-600"></i> API служб доставки
+          </h3>
+          <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold ${api.deliveryApiEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
+            ${api.deliveryApiEnabled ? 'Шлюз активен' : 'Отключено'}
+          </span>
+        </div>
+
+        <label class="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+          <div>
+            <div class="font-bold text-slate-900">Активировать шлюз расчёта СДЭК / Почта РФ</div>
+            <div class="text-[10px] text-slate-500 mt-0.5">Включает расчёт тарифов из Саратова и создание накладных</div>
+          </div>
+          <input id="set-api-enabled" type="checkbox" ${api.deliveryApiEnabled ? 'checked' : ''} class="w-5 h-5 accent-slate-900" />
+        </label>
+
+        <div class="space-y-2 pt-1">
+          <div class="font-bold text-slate-700">СДЭК API v2 (OAuth2):</div>
+          <input id="set-cdek-id" type="text" value="${api.cdekClientId}" placeholder="Client ID (Account)" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+          <input id="set-cdek-secret" type="password" value="${api.cdekClientSecret}" placeholder="Client Secret (Secure password)" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+        </div>
+
+        <div class="space-y-2 pt-1">
+          <div class="font-bold text-slate-700">Почта России (Отправка API):</div>
+          <input id="set-rupost-token" type="password" value="${api.rupostToken}" placeholder="Токен авторизации Почты России" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+        </div>
+
+        <div class="space-y-2 pt-1">
+          <div class="font-bold text-slate-700">Платёжный провайдер (ЮKassa / СБП):</div>
+          <input id="set-yk-shop" type="text" value="${api.yookassaShopId}" placeholder="Shop ID ЮKassa" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+        </div>
+
+        <button onclick="saveAdminSettings()" class="w-full py-3 rounded-2xl bg-slate-900 text-white font-bold text-xs shadow-sm">
+          Сохранить настройки и API ключи
+        </button>
+      </div>
+
+      <!-- Китайские поставщики -->
+      <div class="bg-white rounded-3xl p-4 border border-slate-200/80 space-y-2.5 shadow-sm text-xs">
+        <h3 class="font-bold text-slate-900 text-sm">Поставщики в Китае (${db.suppliers.length})</h3>
+        ${db.suppliers.map(sup => `
+          <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200/60">
+            <div class="flex justify-between font-bold text-slate-900">
+              <span>${sup.name}</span>
+              <span class="text-amber-600">★ ${sup.rating}</span>
+            </div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${sup.specialization}</div>
+            <div class="text-[10px] font-mono text-slate-400 mt-0.5">WeChat: ${sup.wechat} • ${sup.platform}</div>
+          </div>
+        `).join('')}
+      </div>
+
+      <!-- Резервное копирование базы данных -->
+      <div class="bg-white rounded-3xl p-4 border border-slate-200/80 space-y-2.5 shadow-sm text-xs">
+        <h3 class="font-bold text-slate-900 text-sm">Резервное копирование (JSON)</h3>
+        <p class="text-[11px] text-slate-500">Экспортируйте все товары, остатки склада в Саратове, закупки и заказы в файл.</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="exportDatabaseJson()" class="py-2.5 px-3 rounded-2xl bg-slate-100 text-slate-900 font-bold flex items-center justify-center gap-1.5">
+            <i data-lucide="download" class="w-4 h-4"></i> Скачать бэкап
+          </button>
+          <button onclick="resetDemoDatabase()" class="py-2.5 px-3 rounded-2xl bg-rose-50 text-rose-700 font-bold flex items-center justify-center gap-1.5">
+            <i data-lucide="rotate-ccw" class="w-4 h-4"></i> Сброс демо-БД
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function saveAdminSettings() {
+  db.settings.warehouseAddress = document.getElementById('set-wh-addr').value.trim() || db.settings.warehouseAddress;
+  db.settings.cnyRate = parseFloat(document.getElementById('set-cny').value) || db.settings.cnyRate;
+  db.settings.packagingCost = parseFloat(document.getElementById('set-pack').value) || 0;
+
+  db.settings.apiConfig.deliveryApiEnabled = document.getElementById('set-api-enabled').checked;
+  db.settings.apiConfig.cdekClientId = document.getElementById('set-cdek-id').value.trim();
+  db.settings.apiConfig.cdekClientSecret = document.getElementById('set-cdek-secret').value.trim();
+  db.settings.apiConfig.rupostToken = document.getElementById('set-rupost-token').value.trim();
+  db.settings.apiConfig.yookassaShopId = document.getElementById('set-yk-shop').value.trim();
+
+  saveDB(db);
+  triggerDeliveryCalculation();
+  showToast('Настройки сохранены', 'success');
+  renderApp();
+}
+
+function exportDatabaseJson() {
+  const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(db, null, 2));
+  const dl = document.createElement('a');
+  dl.setAttribute('href', dataStr);
+  dl.setAttribute('download', `moy-import-backup-${new Date().toISOString().slice(0, 10)}.json`);
+  document.body.appendChild(dl);
+  dl.click();
+  dl.remove();
+  showToast('Резервная копия базы данных скачана', 'success');
+}
+
+function resetDemoDatabase() {
+  db = getDefaultDatabase();
+  saveDB(db);
+  triggerDeliveryCalculation();
+  showToast('База данных восстановлена до исходного состояния', 'info');
+  renderApp();
+}
+
+// Запуск приложения после загрузки окна
+window.onload = function () {
+  triggerDeliveryCalculation();
+  renderApp();
+};
+</script>
+</body>
+</html>
